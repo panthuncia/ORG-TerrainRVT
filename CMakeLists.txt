@@ -3,7 +3,7 @@
 #
 # Target ORGTerrain::Terrain: terrain::MakeExtension (Terrain/Terrain.h) adds the frame's upload and the RVT's passes. Its C++
 # includes OpenRenderGraph, ORGModuleServices and its own headers; its shaders include each other, the module ABI
-# (ORGModuleServices/) and the host's texture interface implementation (host/terrain_textures.hlsli, on the host's include path).
+# (ORGModuleServices/) and the host's texture interface implementation (TerrainHost/terrain_textures.hlsli, on the host's include path).
 cmake_minimum_required(VERSION 3.21)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)

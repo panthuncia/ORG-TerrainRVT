@@ -4,7 +4,7 @@
 # The module's C++ (include/, src/) may include OpenRenderGraph, ORGModuleServices, BasicRHI and its own headers.
 # It may not include a host's headers (BasicRenderer/...) or another module's, reach out of its tree with "../", or
 # name a BasicRenderer resource (a Builtin:: token outside a comment). Its shaders (shaders/) include only each other, through
-# the "TerrainShaders/" prefix, the module ABI ("ORGModuleServices/") and the host's interface implementations ("host/terrain_").
+# the "TerrainShaders/" prefix, the module ABI ("ORGModuleServices/") and the host's interface implementations ("TerrainHost/terrain_").
 if(NOT TERRAIN_MODULE_ROOT)
     message(FATAL_ERROR "TERRAIN_MODULE_ROOT is not set")
 endif()
@@ -37,8 +37,8 @@ foreach(_file IN LISTS _files)
             string(APPEND _violations "  ${_rel}:${_lineNumber}: includes out of its directory: ${_line}\n")
         endif()
         if(_ext MATCHES "^\\.hlsli?$" AND _code MATCHES "#[ \t]*include[ \t]*[<\"]"
-            AND NOT _code MATCHES "#[ \t]*include[ \t]*[<\"](TerrainShaders/|ORGModuleServices/|host/terrain_)")
-            string(APPEND _violations "  ${_rel}:${_lineNumber}: a shader include outside TerrainShaders/, ORGModuleServices/ and host/terrain_: ${_line}\n")
+            AND NOT _code MATCHES "#[ \t]*include[ \t]*[<\"](TerrainShaders/|ORGModuleServices/|TerrainHost/terrain_)")
+            string(APPEND _violations "  ${_rel}:${_lineNumber}: a shader include outside TerrainShaders/, ORGModuleServices/ and TerrainHost/terrain_: ${_line}\n")
         endif()
         if(_code MATCHES "Builtin::")
             string(APPEND _violations "  ${_rel}:${_lineNumber}: names a host resource: ${_line}\n")

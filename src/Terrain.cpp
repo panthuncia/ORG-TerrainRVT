@@ -509,6 +509,7 @@ public:
         if (!m_options.host) throw std::invalid_argument("terrain::MakeExtension: no module host");
         m_pipelines = m_options.host->GetService<org::modules::IModulePipelineService>();
         if (!m_pipelines) throw std::invalid_argument("terrain::MakeExtension: the host offers no pipeline service");
+        org::modules::RegisterModuleShaderRoot(*m_pipelines, kShaderPrefix, m_options.shaderDirectory, { "Terrain::" });
         if (!m_options.persistent || !m_options.persistent->frame) throw std::invalid_argument("terrain::MakeExtension: no persistent resources");
         if (m_options.rvt && m_options.persistent->rvt.empty()) throw std::invalid_argument("terrain::MakeExtension: the RVT's resources were not made");
     }

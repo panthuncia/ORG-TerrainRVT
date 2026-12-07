@@ -7,13 +7,14 @@
 // The module owns the material's evaluation and the RVT. The host owns what the terrain is and how a surface is lit:
 //   - it publishes the material rows (gpu::TerrainSetInfo ... and the weight blocks, Terrain/TerrainGpuTypes.h) under res::Sets
 //     ... res::WeightBlocks, with its own texture and sampler descriptors in the layers;
-//   - it implements terrain.textures.v1 (host/terrain_textures.hlsli: its streamed textures, TerrainShaders/include/terrainTextures.hlsli);
+//   - it implements terrain.textures.v1 (TerrainHost/terrain_textures.hlsli: its streamed textures, TerrainShaders/include/terrainTextures.hlsli);
 //   - it posts a Frame each frame (the camera, the switches the material reads, the RVT's settings);
 //   - its shaders call terrain.sample.v1 (TerrainShaders/include/terrain.hlsli), which returns material parameters (never lit
 //     colour), from passes that declare what it reads (DeclareSampling).
 // README.md describes the passes, the page life cycle and the frame's timing.
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -33,6 +34,12 @@ namespace org { class RenderGraph; class RenderPassBuilder; using PassBuilder = 
 namespace org::modules { class IModuleHost; }
 
 namespace terrain {
+
+// The prefix the module's shaders are named and included under: its shader root.
+inline constexpr std::string_view kShaderPrefix = "TerrainShaders/";
+// The prefix of the host's implementations of the module's HLSL interfaces (terrain_textures.hlsli): the module's shaders include them
+// under it, and the host registers it for the folder its implementations are in.
+inline constexpr std::string_view kHostShaderPrefix = "TerrainHost/";
 
 // The names the module's shaders read by (ResourceDescriptorIndex(Terrain::Sets)). A host registers its scan prefix
 // ("Terrain::") with its descriptor-index patching.
@@ -161,6 +168,9 @@ std::vector<org::modules::PipelineShaderDefine> ShaderDefines(const RvtConfig& c
 struct Options {
     // Required. The host's module services: the passes declare their pipelines through its IModulePipelineService.
     org::modules::IModuleHost* host = nullptr;
+    // The folder the host staged the module's shaders in (terrain_stage_module_shaders), which the module registers as its shader root (kShaderPrefix)
+    // with the host's pipeline service. Empty: the host registered the root itself.
+    std::filesystem::path shaderDirectory;
     // Required. The persistent resources, current for this build (EnsurePersistent with rvt and rvtConfig).
     std::shared_ptr<const Persistent> persistent;
     // The RVT's passes (on), or only the frame's upload (off: samplers evaluate directly).

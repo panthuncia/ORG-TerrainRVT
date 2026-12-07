@@ -43,7 +43,7 @@ makes it once, when it makes the host data). It holds:
 
 | File | Interface | What it is |
 |---|---|---|
-| `host/terrain_textures.hlsli` | `terrain.textures.v1`, implemented by the host | Sample a layer texture by gradient through the host's streaming. Return its full size and finest resident mip. Ask for a finer mip. A host without streaming samples the descriptor as is. `include/terrainTextures.hlsli` documents the contract. |
+| `TerrainHost/terrain_textures.hlsli` | `terrain.textures.v1`, implemented by the host | Sample a layer texture by gradient through the host's streaming. Return its full size and finest resident mip. Ask for a finer mip. A host without streaming samples the descriptor as is. `include/terrainTextures.hlsli` documents the contract. |
 | `TerrainShaders/include/terrain.hlsli` | `terrain.sample.v1`, called by the host | `TerrainEvaluateSurface` fills a `TerrainSurface` at a world position: from resident RVT pages where it can, requesting the footprint's pages, and by evaluating the material directly elsewhere. It also offers geometric-height samplers for displacement. |
 
 The world convention is fixed: Y up, terrain x is world x, and terrain y is −world z. A host that evaluates ray hits defines
@@ -51,7 +51,7 @@ The world convention is fixed: Y up, terrain x is world x, and terrain y is −w
 
 BasicRenderer is a worked example:
 - `BasicRenderer/src/Integrations/Terrain/BrTerrain.cpp` covers settings, the frame and the extension.
-- `BasicRenderer/shaders/host/terrain_textures.hlsli` implements texture streaming.
+- `BasicRenderer/shaders/host/terrain/terrain_textures.hlsli` implements texture streaming.
 - `BasicRenderer/shaders/Include/materials/terrainMaterial.hlsli` adapts `TerrainSurface` to its `MaterialInputs`.
 
 ## The RVT
@@ -91,7 +91,9 @@ surface requests them. A displaced surface that is never shaded falls back to di
 ## Shaders
 
 The host compiles the shaders at run time. `terrain_stage_module_shaders(<target> <dir>)` stages them into `<dir>`, which the
-host registers as the `TerrainShaders/` include prefix:
+module registers as its shader root, the `TerrainShaders/` include prefix (`terrain::kShaderPrefix`), when the host passes
+`<dir>` as `Options::shaderDirectory`. The host registers `TerrainHost/` (`terrain::kHostShaderPrefix`) for its implementation
+of the texture interface. The staged layout:
 
 - `<dir>/` holds the kernels: `TerrainRvt.hlsl` (reset, resolve, refresh, dispatch arguments, bake, finalize, height cache,
   clear) and `TerrainRvtEncode.hlsl`.
