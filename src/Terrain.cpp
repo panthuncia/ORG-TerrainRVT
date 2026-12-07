@@ -15,6 +15,7 @@
 #include <ORGModuleServices/Modules/ModulePipelineService.h>
 #include <ORGModuleServices/Modules/PassRevision.h>
 #include <ORGModuleServices/Modules/RecordHelpers.h>
+#include <ORGModuleServices/Modules/ShaderInterfaceDeclare.h>
 
 #include "Render/MemoryIntrospectionAPI.h"
 #include "Render/PassBuilders.h"
@@ -608,14 +609,28 @@ void RegisterResources(org::RenderGraph& graph, const Persistent& persistent, bo
     for (const auto& [name, resource] : persistent.rvt) graph.RegisterResource(name, resource);
 }
 
+std::vector<org::modules::ShaderInterfaceResource> SamplingInterfaceResources(bool rvt) {
+    using org::modules::ShaderInterfaceAccess;
+    std::vector<org::modules::ShaderInterfaceResource> resources;
+    const auto add = [&](std::string_view name, ShaderInterfaceAccess access) {
+        resources.push_back({ .name = std::string(name), .access = access });
+    };
+    add(res::Frame, ShaderInterfaceAccess::ConstantBuffer);
+    for (const auto name : { res::Sets, res::Layers, res::StochasticLayers, res::LayerRefs, res::Regions, res::WeightBlocks })
+        add(name, ShaderInterfaceAccess::ShaderResource);
+    if (!rvt) return resources;
+    for (const auto name : { res::RvtInfo, res::RvtClipInfos, res::RvtPageTable, res::RvtPageKeys, res::RvtPhysicalPageOwner,
+             res::RvtPhysicalPageAtlas, res::RvtHeightResidentCache, res::RvtHeightAtlas, res::RvtAlbedoAtlas, res::RvtNormalAtlas,
+             res::RvtMaterialAtlas })
+        add(name, ShaderInterfaceAccess::ShaderResource);
+    // The samplers' page requests, and their statistics with telemetry.
+    for (const auto name : { res::RvtRequestMasks, res::RvtRequestList, res::RvtCounters, res::RvtStats })
+        add(name, ShaderInterfaceAccess::UnorderedAccess);
+    return resources;
+}
+
 void DeclareSampling(org::PassBuilder& builder, bool rvt) {
-    builder.ConstantBuffer(res::Frame);
-    DeclareRows(builder);
-    if (!rvt) return;
-    builder.ShaderResource(res::RvtInfo, res::RvtClipInfos, res::RvtPageTable, res::RvtPageKeys, res::RvtPhysicalPageOwner,
-        res::RvtPhysicalPageAtlas, res::RvtHeightResidentCache, res::RvtHeightAtlas, res::RvtAlbedoAtlas, res::RvtNormalAtlas,
-        res::RvtMaterialAtlas);
-    builder.UnorderedAccess(res::RvtRequestMasks, res::RvtRequestList, res::RvtCounters, res::RvtStats);
+    for (const auto& resource : SamplingInterfaceResources(rvt)) org::modules::DeclareShaderInterfaceResource(builder, resource);
 }
 
 std::vector<org::modules::PipelineShaderDefine> ShaderDefines(const RvtConfig& config, bool telemetry) {

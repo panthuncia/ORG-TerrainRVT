@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <ORGModuleServices/Modules/ModulePipelineService.h>
+#include <ORGModuleServices/Modules/ShaderInterfaceService.h>
 
 #include "Render/RenderGraph/RenderGraphExtension.h"
 
@@ -148,6 +149,11 @@ void RegisterResources(org::RenderGraph& graph, const Persistent& persistent, bo
 // request buffers it writes. Without rvt the pass's shaders still name the RVT: bind kRvtResourcePrefix as absent.
 // Declaring the host's own texture reads (terrain.textures.v1) is the host's.
 void DeclareSampling(org::PassBuilder& builder, bool rvt);
+
+// What DeclareSampling declares, as shader interface resources: for a host whose terrain sampling runs inside another module's
+// passes, which declare a host shader interface's list (ClusterLOD's clod.material.displacement.terrain.v1). The list follows
+// this module, so the host appends it rather than restating it.
+std::vector<org::modules::ShaderInterfaceResource> SamplingInterfaceResources(bool rvt);
 
 // The defines the module's kernels compile with (TERRAIN_RVT_COMPRESSED, TERRAIN_RVT_TELEMETRY), which a host forwards into
 // its own kernels that sample the terrain. telemetry: the samplers count into res::RvtStats.
