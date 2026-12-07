@@ -141,7 +141,7 @@ struct Shared {
     std::vector<org::modules::PipelineShaderDefine> defines;
 
     std::shared_ptr<const Frame> ReadFrame(const org::IHostExecutionData* hostData) const {
-        return options.frameSource->ReadFrame(hostData);
+        return terrain::ReadFrame(hostData);
     }
     org::modules::ModulePipeline Declare(const wchar_t* file, const wchar_t* entry, std::string name) const {
         return pipelines->DeclarePipeline(org::modules::ComputePipeline(std::wstring(L"TerrainShaders/") + file, entry, std::move(name), defines));
@@ -509,7 +509,6 @@ public:
         if (!m_options.host) throw std::invalid_argument("terrain::MakeExtension: no module host");
         m_pipelines = m_options.host->GetService<org::modules::IModulePipelineService>();
         if (!m_pipelines) throw std::invalid_argument("terrain::MakeExtension: the host offers no pipeline service");
-        if (!m_options.frameSource) throw std::invalid_argument("terrain::MakeExtension: no frame source");
         if (!m_options.persistent || !m_options.persistent->frame) throw std::invalid_argument("terrain::MakeExtension: no persistent resources");
         if (m_options.rvt && m_options.persistent->rvt.empty()) throw std::invalid_argument("terrain::MakeExtension: the RVT's resources were not made");
     }

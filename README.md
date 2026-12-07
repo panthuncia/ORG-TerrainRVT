@@ -21,7 +21,8 @@ stream, and how a surface is lit. A sample returns material parameters, never li
 `WeightBlocks`, laid out as in `TerrainGpuTypes.h`. It registers the `Terrain::` scan prefix with its descriptor-index patching.
 The layers carry the host's own texture and sampler descriptors, plus a streaming id per texture.
 
-**A frame each frame.** `Options::frameSource` returns a `terrain::Frame`. It holds:
+**A frame each frame.** A `terrain::Frame`, carried in the frame's host data (`ORGModuleServices/Modules/HostFrame.h`: the host
+makes it once, when it makes the host data). It holds:
 - the camera, which centres the clipmap and is the parallax origin;
 - the switches the material reads;
 - the RVT's per-frame settings;

@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include <ORGModuleServices/Modules/HostFrame.h>
 #include <ORGModuleServices/Modules/ModulePipelineService.h>
 #include <ORGModuleServices/Modules/ShaderInterfaceService.h>
 
@@ -105,7 +106,8 @@ struct RvtConfig {
     bool SameShape(const RvtConfig& other) const;
 };
 
-// What the module reads of the host each frame.
+// What the module reads of the host each frame: the host makes one per frame, when it makes the frame's host data, and carries it there
+// (ORGModuleServices/Modules/HostFrame.h: its IHostExecutionData answers Get<std::shared_ptr<const terrain::Frame>>()).
 struct Frame {
     gpu::TerrainFrameConstants constants{};   // uploaded as res::Frame (rvtEnabled: the host's switch; the module clears it without the RVT;
                                               // contentRevision: the module's, from the field below)
@@ -116,13 +118,10 @@ struct Frame {
     uint64_t contentRevision = 0;
 };
 
-// The host's frame. hostData is the update context's host data. Any thread.
-class IFrameSource {
-public:
-    virtual ~IFrameSource() = default;
-    // Null when hostData carries no frame.
-    virtual std::shared_ptr<const Frame> ReadFrame(const org::IHostExecutionData* hostData) const = 0;
-};
+// The frame an update, preparation or execution context's host data carries; null when there is none. Any thread.
+inline std::shared_ptr<const Frame> ReadFrame(const org::IHostExecutionData* hostData) {
+    return org::modules::ReadHostFrame<Frame>(hostData);
+}
 
 // What outlives a graph: the frame buffer and the RVT's pages, so every graph binds the same objects and a rebuilt graph keeps
 // the resident pages. A host keeps one and makes it current before each build (EnsurePersistent).
@@ -162,8 +161,6 @@ std::vector<org::modules::PipelineShaderDefine> ShaderDefines(const RvtConfig& c
 struct Options {
     // Required. The host's module services: the passes declare their pipelines through its IModulePipelineService.
     org::modules::IModuleHost* host = nullptr;
-    // Required. The frame each pass reads.
-    std::shared_ptr<const IFrameSource> frameSource;
     // Required. The persistent resources, current for this build (EnsurePersistent with rvt and rvtConfig).
     std::shared_ptr<const Persistent> persistent;
     // The RVT's passes (on), or only the frame's upload (off: samplers evaluate directly).
