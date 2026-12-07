@@ -1,7 +1,7 @@
 #ifndef TERRAIN_TEXTURES_HLSLI
 #define TERRAIN_TEXTURES_HLSLI
 
-// The module ABI, the module's layouts and the host's streamed textures (terrain.textures.v1, TerrainHost/terrain_textures.hlsli).
+// The module ABI, the module's layouts and the host's streamed textures (terrain.textures, TerrainHost/terrain_textures.hlsli).
 //
 // The host implements, for textures it may stream (a streaming id names one; 0: not streamed, sample the descriptor as is):
 //   struct TerrainHostFeedback                     what its sampling accumulates for its own material debugging; the module

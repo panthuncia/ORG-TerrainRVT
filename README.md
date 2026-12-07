@@ -43,8 +43,8 @@ makes it once, when it makes the host data). It holds:
 
 | File | Interface | What it is |
 |---|---|---|
-| `TerrainHost/terrain_textures.hlsli` | `terrain.textures.v1`, implemented by the host | Sample a layer texture by gradient through the host's streaming. Return its full size and finest resident mip. Ask for a finer mip. A host without streaming samples the descriptor as is. `include/terrainTextures.hlsli` documents the contract. |
-| `TerrainShaders/include/terrain.hlsli` | `terrain.sample.v1`, called by the host | `TerrainEvaluateSurface` fills a `TerrainSurface` at a world position: from resident RVT pages where it can, requesting the footprint's pages, and by evaluating the material directly elsewhere. It also offers geometric-height samplers for displacement. |
+| `TerrainHost/terrain_textures.hlsli` | `terrain.textures`, implemented by the host | Sample a layer texture by gradient through the host's streaming. Return its full size and finest resident mip. Ask for a finer mip. A host without streaming samples the descriptor as is. `include/terrainTextures.hlsli` documents the contract. |
+| `TerrainShaders/include/terrain.hlsli` | `terrain.sample`, called by the host | `TerrainEvaluateSurface` fills a `TerrainSurface` at a world position: from resident RVT pages where it can, requesting the footprint's pages, and by evaluating the material directly elsewhere. It also offers geometric-height samplers for displacement. |
 
 The world convention is fixed: Y up, terrain x is world x, and terrain y is −world z. A host that evaluates ray hits defines
 `TERRAIN_SECONDARY_HITS` and `TERRAIN_HIT_IS_PRIMARY()`. Secondary hits get no parallax, glint or stochastic tiling.

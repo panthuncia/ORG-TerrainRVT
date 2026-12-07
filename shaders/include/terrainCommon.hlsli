@@ -60,7 +60,7 @@ struct TerrainSurface
     float rvtHeightScale;
     float2 rvtLocal;
     uint rvtTerrainClipCount;
-    TerrainHostFeedback hostFeedback; // what the host's texture sampling accumulates (terrain.textures.v1)
+    TerrainHostFeedback hostFeedback; // what the host's texture sampling accumulates (terrain.textures)
 };
 
 float TerrainDynamicSwizzle(float4 value, uint channel)

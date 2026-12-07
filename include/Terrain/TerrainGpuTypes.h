@@ -36,7 +36,7 @@ static const uint TERRAIN_STOCHASTIC_FLAG_DIFFUSE_COLOR_SPACE = 1u << 2;
 static const uint TERRAIN_STOCHASTIC_FLAG_HEIGHT = 1u << 3;
 
 // One texture layer. Texture and sampler indices are descriptor heap indices (TERRAIN_INVALID_DESCRIPTOR: none); the streaming
-// ids are the host's (terrain.textures.v1; 0: not streamed).
+// ids are the host's (terrain.textures; 0: not streamed).
 struct TerrainLayerInfo
 {
     uint diffuseTextureIndex;

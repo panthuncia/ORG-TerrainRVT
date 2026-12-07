@@ -7,9 +7,9 @@
 // The module owns the material's evaluation and the RVT. The host owns what the terrain is and how a surface is lit:
 //   - it publishes the material rows (gpu::TerrainSetInfo ... and the weight blocks, Terrain/TerrainGpuTypes.h) under res::Sets
 //     ... res::WeightBlocks, with its own texture and sampler descriptors in the layers;
-//   - it implements terrain.textures.v1 (TerrainHost/terrain_textures.hlsli: its streamed textures, TerrainShaders/include/terrainTextures.hlsli);
+//   - it implements terrain.textures (TerrainHost/terrain_textures.hlsli: its streamed textures, TerrainShaders/include/terrainTextures.hlsli);
 //   - it posts a Frame each frame (the camera, the switches the material reads, the RVT's settings);
-//   - its shaders call terrain.sample.v1 (TerrainShaders/include/terrain.hlsli), which returns material parameters (never lit
+//   - its shaders call terrain.sample (TerrainShaders/include/terrain.hlsli), which returns material parameters (never lit
 //     colour), from passes that declare what it reads (DeclareSampling).
 // README.md describes the passes, the page life cycle and the frame's timing.
 
@@ -151,13 +151,13 @@ void EnsurePersistent(Persistent& persistent, const RvtConfig& config, bool rvt)
 // samples the terrain registers them, the extension's included (it registers its per-build compression scratch itself).
 void RegisterResources(org::RenderGraph& graph, const Persistent& persistent, bool rvt);
 
-// Declares, on a host pass that calls terrain.sample.v1, the frame, the material rows and (with rvt) the pages it reads and the
+// Declares, on a host pass that calls terrain.sample, the frame, the material rows and (with rvt) the pages it reads and the
 // request buffers it writes. Without rvt the pass's shaders still name the RVT: bind kRvtResourcePrefix as absent.
-// Declaring the host's own texture reads (terrain.textures.v1) is the host's.
+// Declaring the host's own texture reads (terrain.textures) is the host's.
 void DeclareSampling(org::PassBuilder& builder, bool rvt);
 
 // What DeclareSampling declares, as shader interface resources: for a host whose terrain sampling runs inside another module's
-// passes, which declare a host shader interface's list (ClusterLOD's clod.material.displacement.terrain.v1). The list follows
+// passes, which declare a host shader interface's list (ClusterLOD's clod.material.displacement.terrain). The list follows
 // this module, so the host appends it rather than restating it.
 std::vector<org::modules::ShaderInterfaceResource> SamplingInterfaceResources(bool rvt);
 
@@ -182,7 +182,7 @@ struct Options {
     // are last frame's) and before the first pass that samples the terrain.
     org::ExternalInsertPoint insertPoint;
     std::string techniquePath = "Terrain";
-    // What the host's terrain.textures.v1 implementation reads, declared on the RVT's passes that call it (the stale-page
+    // What the host's terrain.textures implementation reads, declared on the RVT's passes that call it (the stale-page
     // refresh and the bake).
     std::function<void(org::PassBuilder&)> declareTextures;
 };
