@@ -37,8 +37,13 @@ struct TerrainSurface
     float opacity;
     float ambientOcclusion;
     uint parallaxApplied;
+    // The dominant glint layer's glint (TerrainLayerInfo.glintParameters, the host's packed slab glint) and the UV its
+    // lattice lies in: that layer's UV, terrain XY times its uvScale, with its screen-space gradients.
     uint glintEnabled;
     float4 glintParameters;
+    float2 glintUv;
+    float2 glintDUVdx;
+    float2 glintDUVdy;
     float geometricHeightDebug;   // the blended layer height (with TerrainFrameConstants::debugGeometricHeight on an RVT hit)
     // The RVT lookup's debug state (BasicRenderer's OUTPUT_TERRAIN_RVT_* views).
     uint rvtDebugFlags;           // 0x1: the RVT missed; 0x3: it hit
@@ -1103,13 +1108,24 @@ struct TerrainGlintSample
 {
     uint enabled;
     float4 parameters;
+    float uvScale;
 };
+
+void TerrainSetSurfaceGlint(inout TerrainSurface surface, TerrainGlintSample glint, float3 positionWS, float3 dpdxWS, float3 dpdyWS)
+{
+    surface.glintEnabled = glint.enabled;
+    surface.glintParameters = glint.parameters;
+    surface.glintUv = TerrainXYFromWorldPosition(positionWS) * glint.uvScale;
+    surface.glintDUVdx = TerrainXYDerivativeFromWorldDerivative(dpdxWS) * glint.uvScale;
+    surface.glintDUVdy = TerrainXYDerivativeFromWorldDerivative(dpdyWS) * glint.uvScale;
+}
 
 TerrainGlintSample TerrainSampleDominantGlint(uint terrainSetIndex, float3 positionWS)
 {
     TerrainGlintSample result;
     result.enabled = 0u;
-    result.parameters = float4(1.5f, 0.0f, 0.015f, 2.0f);
+    result.parameters = float4(1.0e6f, 0.02f, 1.0f, 0.0f);
+    result.uvScale = 1.0f;
 
     StructuredBuffer<TerrainSetInfo> terrainSets = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Sets)];
     StructuredBuffer<TerrainLayerInfo> terrainLayers = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Layers)];
@@ -1173,6 +1189,7 @@ TerrainGlintSample TerrainSampleDominantGlint(uint terrainSetIndex, float3 posit
         bestWeight = weight;
         result.enabled = 1u;
         result.parameters = layer.glintParameters;
+        result.uvScale = layer.uvScale;
     }
     return result;
 }
@@ -1622,8 +1639,7 @@ void TerrainEvaluateSurface(
         surface.emissive = 0.0f.xxx;
 #if !defined(TERRAIN_SECONDARY_HITS)
         TerrainGlintSample rvtGlint = TerrainSampleDominantGlint(terrainSetIndex, rvtSamplePositionWS);
-        surface.glintEnabled = rvtGlint.enabled;
-        surface.glintParameters = rvtGlint.parameters;
+        TerrainSetSurfaceGlint(surface, rvtGlint, rvtSamplePositionWS, dpdxWS, dpdyWS);
 #endif
         surface.rvtDebugFlags = 0x3u;
         surface.rvtRequestedMip = rvtSample.requestedMip;
@@ -1792,8 +1808,10 @@ void TerrainEvaluateSurface(
     float blendedMetallic = 0.0f;
     float blendedAmbientOcclusion = 0.0f;
     float bestGlintWeight = 0.0f;
-    uint glintEnabled = 0u;
-    float4 glintParameters = float4(1.5f, 0.0f, 0.015f, 2.0f);
+    TerrainGlintSample glint;
+    glint.enabled = 0u;
+    glint.parameters = float4(1.0e6f, 0.02f, 1.0f, 0.0f);
+    glint.uvScale = 1.0f;
     float weightSum = 0.0f;
     float heightSum = 0.0f;
     float heightScaleSum = 0.0f;
@@ -1949,8 +1967,9 @@ void TerrainEvaluateSurface(
         if ((layer.flags & TERRAIN_LAYER_FLAG_GLINT) != 0u && weight > bestGlintWeight)
         {
             bestGlintWeight = weight;
-            glintEnabled = 1u;
-            glintParameters = layer.glintParameters;
+            glint.enabled = 1u;
+            glint.parameters = layer.glintParameters;
+            glint.uvScale = layer.uvScale;
         }
 
         float3 layerNormalTS = float3(0.0f, 0.0f, 1.0f);
@@ -2008,8 +2027,7 @@ void TerrainEvaluateSurface(
     surface.ambientOcclusion = saturate(blendedAmbientOcclusion);
     surface.opacity = 1.0f;
     surface.emissive = 0.0f.xxx;
-    surface.glintEnabled = glintEnabled;
-    surface.glintParameters = glintParameters;
+    TerrainSetSurfaceGlint(surface, glint, positionWS, dpdxWS, dpdyWS);
     surface.rvtHeightScale = heightWeightSum > 1.0e-4f ? heightScaleSum / heightWeightSum : 0.0f;
     surface.geometricHeightDebug = heightWeightSum > 1.0e-4f ? heightSum / heightWeightSum : 0.0f;
 }
