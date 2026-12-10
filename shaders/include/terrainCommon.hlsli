@@ -1092,6 +1092,7 @@ float TerrainSampleBlendedHeightScale(uint terrainSetIndex, float3 positionWS)
 
         const uint layerIndex = min(terrain.layerBase + terrainLayerRefs[layerRefIndex].layerIndex, terrain.layerBase + terrain.layerCount - 1u);
         TerrainLayerInfo layer = terrainLayers[layerIndex];
+        TerrainRvtNoteUnboundLayer(layer);
         if (!TerrainCanSampleHeight(layer))
         {
             continue;
@@ -1410,6 +1411,7 @@ float TerrainSampleGeometricHeightInternal(uint terrainSetIndex, float3 position
 
         uint layerIndex = min(terrain.layerBase + terrainLayerRefs[layerRefIndex].layerIndex, terrain.layerBase + terrain.layerCount - 1u);
         TerrainLayerInfo layer = terrainLayers[layerIndex];
+        TerrainRvtNoteUnboundLayer(layer);
         if (!TerrainCanSampleHeight(layer))
         {
             continue;
@@ -1830,6 +1832,7 @@ void TerrainEvaluateSurface(
         }
         uint layerIndex = min(terrain.layerBase + terrainLayerRefs[layerRefIndex].layerIndex, terrain.layerBase + terrain.layerCount - 1u);
         TerrainLayerInfo layer = terrainLayers[layerIndex];
+        TerrainRvtNoteUnboundLayer(layer);
         weightSum += weight;
         float2 layerUv = terrainXY * layer.uvScale;
         float2 layerDUdx = terrainXYDdx * layer.uvScale;

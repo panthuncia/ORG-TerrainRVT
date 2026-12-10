@@ -56,6 +56,35 @@ void TerrainRvtNoteTextureRequest(uint streamingTextureID, uint requestedTopMip,
 #define TERRAIN_HOST_TEXTURE_REQUEST_OBSERVER TerrainRvtNoteTextureRequest
 #endif
 
+// A layer slot the terrain state has not bound yet: its descriptor is still TERRAIN_INVALID_DESCRIPTOR while its streaming id
+// names the texture. The state binds a texture only once the texture's binding is published, which can trail the streaming
+// table (by seconds when the acceptance domain is busy). Until then the layer renders its fallback colour, a flat normal or
+// no height. Generation notes such a slot as a texture with no image (coarsest mip wanted, so it ranks below real deficits),
+// and TerrainRvtRefreshStalePagesCS re-renders the page once the texture has an image. A re-render before the binding lands
+// notes the slot again. Outside generation nothing is cached, so nothing is noted.
+void TerrainRvtNoteUnboundLayerTexture(uint descriptorIndex, uint streamingTextureID)
+{
+#if defined(TERRAIN_RVT_GENERATION)
+    if (descriptorIndex == TERRAIN_INVALID_DESCRIPTOR && streamingTextureID != 0u)
+    {
+        TerrainRvtNoteTextureRequest(streamingTextureID, 30u, 31u);
+    }
+#endif
+}
+
+void TerrainRvtNoteUnboundLayer(TerrainLayerInfo layer)
+{
+#if defined(TERRAIN_RVT_GENERATION)
+    TerrainRvtNoteUnboundLayerTexture(layer.diffuseTextureIndex, layer.diffuseStreamingTextureID);
+    TerrainRvtNoteUnboundLayerTexture(layer.normalTextureIndex, layer.normalStreamingTextureID);
+    TerrainRvtNoteUnboundLayerTexture(layer.heightTextureIndex, layer.heightStreamingTextureID);
+    if ((layer.flags & TERRAIN_LAYER_FLAG_PBR) != 0u)
+    {
+        TerrainRvtNoteUnboundLayerTexture(layer.rmaosTextureIndex, layer.rmaosStreamingTextureID);
+    }
+#endif
+}
+
 #include "TerrainHost/terrain_textures.hlsli"
 
 #endif // TERRAIN_TEXTURES_HLSLI
