@@ -2,6 +2,8 @@
 #define TERRAIN_RVT_COMMON_HLSLI
 
 // The RVT's addressing, page lookup with coarser fallback, height cursor, material sampling and feedback (README.md).
+// The RVT's resources are optional slots (here and in terrainCommon.hlsli): a pass in a graph without the RVT does not
+// declare them, and reads none while terrainFrame.rvtEnabled is 0.
 
 #include "TerrainShaders/include/terrainTextures.hlsli"
 
@@ -300,7 +302,7 @@ TerrainRvtSampleContext TerrainRvtLoadSampleContext(uint terrainSetIndex)
     TerrainRvtSampleContext ctx = (TerrainRvtSampleContext)0;
     ctx.terrainSetIndex = terrainSetIndex;
 
-    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtInfo)];
+    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtInfo)];
     StructuredBuffer<TerrainSetInfo> terrainSets = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Sets)];
     ctx.info = infoBuffer[0];
     if (terrainSetIndex >= ctx.info.maxTerrainSets)
@@ -319,7 +321,7 @@ TerrainRvtSampleContext TerrainRvtLoadSampleContext(uint terrainSetIndex)
         return ctx;
     }
 
-    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtClipInfos)];
+    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtClipInfos)];
     const TerrainRvtClipInfo clip0 = clipInfos[TerrainRvtClipInfoIndex(ctx.info, terrainSetIndex, 0u)];
     ctx.terrainClipCount = min(clip0.terrainClipCount, ctx.info.maxClipLevels);
     if (clip0.valid == 0u || ctx.terrainClipCount == 0u)
@@ -363,7 +365,7 @@ bool TerrainRvtTryPrepareSampleLocal(
         return false;
     }
 
-    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtClipInfos)];
+    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtClipInfos)];
     const TerrainRvtClipInfo clip0 = clipInfos[TerrainRvtClipInfoIndex(info, terrainSetIndex, 0u)];
     terrainClipCount = clip0.valid != 0u ? min(clip0.terrainClipCount, info.maxClipLevels) : 0u;
     if (terrainClipCount == 0u)
@@ -412,7 +414,7 @@ bool TerrainRvtTryComputePageAtClipLocal(
         return false;
     }
 
-    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtClipInfos)];
+    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtClipInfos)];
     const TerrainRvtClipInfo clipInfo = clipInfos[TerrainRvtClipInfoIndex(info, terrainSetIndex, resolvedClipLevel)];
     return TerrainRvtTryComputePageInClipInfoLocal(info, clipInfo, local, pageCoord, pageUv, pageTableIndex);
 }
@@ -569,7 +571,7 @@ bool TerrainRvtTryComputePageFromPosition(
     out float2 pageUv,
     out uint pageTableIndex)
 {
-    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtInfo)];
+    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtInfo)];
     StructuredBuffer<TerrainSetInfo> terrainSets = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Sets)];
     info = infoBuffer[0];
     terrain = terrainSets[terrainSetIndex];
@@ -603,8 +605,8 @@ bool TerrainRvtLookupResidentPage(
     out uint physicalPageIndex)
 {
     physicalPageIndex = 0u;
-    StructuredBuffer<uint> pageTable = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPageTable)];
-    StructuredBuffer<TerrainRvtPageTag> pageTags = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPageKeys)];
+    StructuredBuffer<uint> pageTable = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtPageTable)];
+    StructuredBuffer<TerrainRvtPageTag> pageTags = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtPageKeys)];
 
     uint entry = 0u;
     TerrainRvtPageTag tag = (TerrainRvtPageTag)0;
@@ -655,7 +657,7 @@ void TerrainRvtPhysicalPageAtlasContextForPage(
     out TerrainRvtPhysicalPageAtlasContext atlasContext)
 {
     StructuredBuffer<TerrainRvtPhysicalPageAtlasInfo> physicalPageAtlas =
-        ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPhysicalPageAtlas)];
+        ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtPhysicalPageAtlas)];
     const TerrainRvtPhysicalPageAtlasInfo atlasInfo = physicalPageAtlas[min(physicalPageIndex, info.maxPhysicalPages - 1u)];
     atlasContext.atlasBaseUv = atlasInfo.atlasBaseUv;
     atlasContext.pageUvScale = atlasInfo.pageUvScale;
@@ -696,7 +698,7 @@ float2 TerrainRvtPhysicalTileUv(TerrainRvtInfo info, float2 pageUv)
 
 bool TerrainRvtValidatePhysicalOwner(uint physicalPageIndex, uint pageTableIndex)
 {
-    StructuredBuffer<uint4> physicalPageOwner = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPhysicalPageOwner)];
+    StructuredBuffer<uint4> physicalPageOwner = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtPhysicalPageOwner)];
     const uint4 owner = physicalPageOwner[physicalPageIndex];
     return (owner.z & TERRAIN_RVT_PHYSICAL_PAGE_RESIDENT) != 0u && owner.x == pageTableIndex;
 }
@@ -716,7 +718,7 @@ bool TerrainRvtTryResolveCoarserResidentPage(
     residentAddress.pageTableIndex = 0xffffffffu;
     physicalPageIndex = 0u;
 
-    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtClipInfos)];
+    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtClipInfos)];
     [loop]
     for (uint sampleMip = requestedMip + 1u; sampleMip < terrainClipCount; ++sampleMip)
     {
@@ -800,7 +802,7 @@ void TerrainRvtRecordHeightPageTelemetry(
 {
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].heightSampleMipHistogram[TerrainRvtTelemetryMipBin(mip)], 1u);
         InterlockedXor(stats[0].heightSampleAttemptedPageXor, requestedPageTableIndex);
         InterlockedMin(stats[0].heightSampleAttemptedPageMin, requestedPageTableIndex);
@@ -814,7 +816,7 @@ void TerrainRvtRecordHeightPageMiss(
 {
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].heightFallbacks, 1u);
         InterlockedAdd(stats[0].heightPageTableMisses, 1u);
         InterlockedXor(stats[0].heightSamplePageMissRequestedPageXor, requestedPageTableIndex);
@@ -850,7 +852,7 @@ bool TerrainRvtTryResolveHeightResident(
     }
 
     StructuredBuffer<TerrainRvtHeightResidentCacheEntry> heightResidentCache =
-        ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtHeightResidentCache)];
+        ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtHeightResidentCache)];
     const TerrainRvtHeightResidentCacheEntry cachedResident = heightResidentCache[requestedPageTableIndex];
     if (cachedResident.status == TERRAIN_RVT_HEIGHT_RESIDENT_CACHE_MISSING)
     {
@@ -871,7 +873,7 @@ bool TerrainRvtTryResolveHeightResident(
     {
         if (telemetryEnabled)
         {
-            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
             InterlockedAdd(stats[0].heightFallbacks, 1u);
             InterlockedAdd(stats[0].heightOwnerMismatches, 1u);
         }
@@ -893,11 +895,11 @@ bool TerrainRvtTrySampleHeightResident(
     TerrainRvtMarkVisited(residentAddress.pageTableIndex);
     float3 atlasUv;
     TerrainRvtPhysicalPageUv(ctx.info, physicalPageIndex, residentAddress.pageUv, atlasUv);
-    Texture2DArray<float> heightAtlas = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtHeightAtlas)];
+    Texture2DArray<float> heightAtlas = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtHeightAtlas)];
     heightValue = saturate(heightAtlas.SampleLevel(g_linearClamp, atlasUv, 0.0f));
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].heightSampleHits, 1u);
         InterlockedAdd(stats[0].heightFastSampleHits, 1u);
     }
@@ -939,7 +941,7 @@ void TerrainRvtRecordSharedHeightPageTelemetry(
 {
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].heightSampleMipHistogram[TerrainRvtTelemetryMipBin(mip)], 3u);
         InterlockedXor(stats[0].heightSampleAttemptedPageXor, pageTableIndex);
         InterlockedMin(stats[0].heightSampleAttemptedPageMin, pageTableIndex);
@@ -951,7 +953,7 @@ void TerrainRvtRecordHeightSampleAttempts3(bool telemetryEnabled)
 {
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].heightSampleAttempts, 3u);
         InterlockedAdd(stats[0].heightFastSampleAttempts, 3u);
     }
@@ -961,7 +963,7 @@ void TerrainRvtRecordHeightComputePageFailure(bool telemetryEnabled)
 {
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].heightFallbacks, 1u);
         InterlockedAdd(stats[0].heightComputePageFailures, 1u);
     }
@@ -971,7 +973,7 @@ void TerrainRvtRecordHeightSampleAttempt(bool telemetryEnabled)
 {
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].heightSampleAttempts, 1u);
         InterlockedAdd(stats[0].heightFastSampleAttempts, 1u);
     }
@@ -995,7 +997,7 @@ void TerrainRvtSampleHeightResident3(
     TerrainRvtPhysicalPageAtlasUv(atlasContext, pageUv0, atlasUv0);
     TerrainRvtPhysicalPageAtlasUv(atlasContext, pageUv1, atlasUv1);
     TerrainRvtPhysicalPageAtlasUv(atlasContext, pageUv2, atlasUv2);
-    Texture2DArray<float> heightAtlas = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtHeightAtlas)];
+    Texture2DArray<float> heightAtlas = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtHeightAtlas)];
     height0 = saturate(heightAtlas.SampleLevel(g_linearClamp, atlasUv0, 0.0f));
     height1 = saturate(heightAtlas.SampleLevel(g_linearClamp, atlasUv1, 0.0f));
     height2 = saturate(heightAtlas.SampleLevel(g_linearClamp, atlasUv2, 0.0f));
@@ -1020,7 +1022,7 @@ bool TerrainRvtTryBindHeightPageCursor(
     float2 local,
     bool telemetryEnabled)
 {
-    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtClipInfos)];
+    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtClipInfos)];
 
     uint2 requestedPageCoord;
     float2 requestedPageUv;
@@ -1112,7 +1114,7 @@ bool TerrainRvtTryInitHeightPageCursor(
         sqrt(max(footprintWorldSq, 1.0e-8f)));
     cursor.requestedMip = cursor.preferredMip;
 
-    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtClipInfos)];
+    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtClipInfos)];
     cursor.clipInfo = clipInfos[TerrainRvtClipInfoIndex(ctx.info, ctx.terrainSetIndex, cursor.requestedMip)];
     return true;
 }
@@ -1156,11 +1158,11 @@ bool TerrainRvtTrySampleHeightCursor(
     TerrainRvtMarkVisited(cursor.residentAddress.pageTableIndex);
     float3 atlasUv;
     TerrainRvtPhysicalPageAtlasUv(cursor.atlasContext, residentPageUv, atlasUv);
-    Texture2DArray<float> heightAtlas = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtHeightAtlas)];
+    Texture2DArray<float> heightAtlas = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtHeightAtlas)];
     heightValue = saturate(heightAtlas.SampleLevel(g_linearClamp, atlasUv, 0.0f));
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].heightSampleHits, 1u);
         InterlockedAdd(stats[0].heightFastSampleHits, 1u);
     }
@@ -1251,7 +1253,7 @@ void TerrainRvtTrySampleHeightContextAtClipInfo3(
     if (sharedRequestedPage)
     {
         StructuredBuffer<TerrainRvtHeightResidentCacheEntry> heightResidentCache =
-            ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtHeightResidentCache)];
+            ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtHeightResidentCache)];
         const TerrainRvtHeightResidentCacheEntry cachedResident = heightResidentCache[requestedPageTableIndex0];
         if (cachedResident.status == TERRAIN_RVT_HEIGHT_RESIDENT_CACHE_DIRECT)
         {
@@ -1268,7 +1270,7 @@ void TerrainRvtTrySampleHeightContextAtClipInfo3(
                 height2);
             if (telemetryEnabled)
             {
-                RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+                RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
                 InterlockedAdd(stats[0].heightSampleHits, 3u);
                 InterlockedAdd(stats[0].heightFastSampleHits, 3u);
             }
@@ -1308,7 +1310,7 @@ void TerrainRvtTrySampleHeightContextAtClipInfo3(
                 height2);
             if (telemetryEnabled)
             {
-                RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+                RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
                 InterlockedAdd(stats[0].heightSampleHits, 3u);
                 InterlockedAdd(stats[0].heightFastSampleHits, 3u);
             }
@@ -1365,7 +1367,7 @@ bool TerrainRvtTrySampleHeightContext(
     heightValue = 0.0f;
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].heightSampleAttempts, 1u);
         InterlockedAdd(stats[0].heightFastSampleAttempts, 1u);
     }
@@ -1393,7 +1395,7 @@ bool TerrainRvtTrySampleHeightContext(
     {
         if (telemetryEnabled)
         {
-            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
             InterlockedAdd(stats[0].heightFallbacks, 1u);
             InterlockedAdd(stats[0].heightComputePageFailures, 1u);
         }
@@ -1418,7 +1420,7 @@ bool TerrainRvtTrySampleHeightScaleFast(
     out float heightScale)
 {
     heightScale = 0.0f;
-    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtInfo)];
+    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtInfo)];
     StructuredBuffer<TerrainSetInfo> terrainSets = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Sets)];
     TerrainRvtInfo info = infoBuffer[0];
     TerrainSetInfo terrain = terrainSets[terrainSetIndex];
@@ -1473,7 +1475,7 @@ bool TerrainRvtTrySampleHeightScaleFast(
     TerrainRvtMarkVisited(residentAddress.pageTableIndex);
     float3 atlasUv;
     TerrainRvtPhysicalPageUv(info, physicalPageIndex, residentAddress.pageUv, atlasUv);
-    Texture2DArray<float4> materialAtlas = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtMaterialAtlas)];
+    Texture2DArray<float4> materialAtlas = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtMaterialAtlas)];
     heightScale = materialAtlas.SampleLevel(g_linearClamp, atlasUv, 0.0f).a;
     return heightScale > 1.0e-5f;
 }
@@ -1548,7 +1550,7 @@ bool TerrainRvtTrySampleMaterial(
     const bool telemetryEnabled = TERRAIN_RVT_TELEMETRY_ENABLED(terrainFrame);
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].materialSampleAttempts, 1u);
     }
     if (terrainFrame.rvtEnabled == 0u)
@@ -1556,7 +1558,7 @@ bool TerrainRvtTrySampleMaterial(
         sampleOut.fallbackReason = TERRAIN_RVT_FALLBACK_DISABLED;
         if (telemetryEnabled)
         {
-            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
             InterlockedAdd(stats[0].materialFallbacks, 1u);
             InterlockedAdd(stats[0].materialDisabledFallbacks, 1u);
         }
@@ -1567,7 +1569,7 @@ bool TerrainRvtTrySampleMaterial(
         sampleOut.fallbackReason = TERRAIN_RVT_FALLBACK_FORCED;
         if (telemetryEnabled)
         {
-            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
             InterlockedAdd(stats[0].materialFallbacks, 1u);
             InterlockedAdd(stats[0].materialForcedFallbacks, 1u);
         }
@@ -1580,7 +1582,7 @@ bool TerrainRvtTrySampleMaterial(
     uint2 requestedPageCoord;
     float2 requestedPageUv;
     uint requestedPageTableIndex;
-    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtInfo)];
+    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtInfo)];
     StructuredBuffer<TerrainSetInfo> terrainSets = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Sets)];
     info = infoBuffer[0];
     terrain = terrainSets[terrainSetIndex];
@@ -1605,7 +1607,7 @@ bool TerrainRvtTrySampleMaterial(
         sampleOut.fallbackReason = TERRAIN_RVT_FALLBACK_COMPUTE_PAGE;
         if (telemetryEnabled)
         {
-            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
             InterlockedAdd(stats[0].materialFallbacks, 1u);
             InterlockedAdd(stats[0].materialComputePageFailures, 1u);
         }
@@ -1619,7 +1621,7 @@ bool TerrainRvtTrySampleMaterial(
     TerrainRvtMarkPageTableIndex(requestedPageTableIndex, TERRAIN_RVT_CONTENT_MATERIAL | TERRAIN_RVT_CONTENT_HEIGHT);
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].materialSampleMipHistogram[TerrainRvtTelemetryMipBin(mip)], 1u);
         InterlockedXor(stats[0].materialSampleAttemptedPageXor, requestedPageTableIndex);
         InterlockedMin(stats[0].materialSampleAttemptedPageMin, requestedPageTableIndex);
@@ -1648,7 +1650,7 @@ bool TerrainRvtTrySampleMaterial(
         sampleOut.fallbackReason = TERRAIN_RVT_FALLBACK_PAGE_MISS;
         if (telemetryEnabled)
         {
-            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
             InterlockedAdd(stats[0].materialFallbacks, 1u);
             InterlockedAdd(stats[0].materialPageTableMisses, 1u);
             InterlockedXor(stats[0].materialSamplePageMissRequestedPageXor, requestedPageTableIndex);
@@ -1659,7 +1661,7 @@ bool TerrainRvtTrySampleMaterial(
     }
 
 #if TERRAIN_RVT_VALIDATE_SAMPLE_OWNER
-    StructuredBuffer<uint4> physicalPageOwner = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPhysicalPageOwner)];
+    StructuredBuffer<uint4> physicalPageOwner = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtPhysicalPageOwner)];
     const uint4 owner = physicalPageOwner[physicalPageIndex];
     sampleOut.ownerPageTableIndex = owner.x;
     sampleOut.physicalPageIndex = physicalPageIndex;
@@ -1668,7 +1670,7 @@ bool TerrainRvtTrySampleMaterial(
         sampleOut.fallbackReason = TERRAIN_RVT_FALLBACK_OWNER_MISMATCH;
         if (telemetryEnabled)
         {
-            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
             InterlockedAdd(stats[0].materialFallbacks, 1u);
             InterlockedAdd(stats[0].materialOwnerMismatches, 1u);
         }
@@ -1682,9 +1684,9 @@ bool TerrainRvtTrySampleMaterial(
     float3 atlasUv;
     TerrainRvtPhysicalPageUv(info, physicalPageIndex, residentAddress.pageUv, atlasUv);
     const uint atlasPoolIndex = (uint)atlasUv.z;
-    Texture2DArray<float4> albedoAtlas = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtAlbedoAtlas)];
-    Texture2DArray<float4> normalAtlas = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtNormalAtlas)];
-    Texture2DArray<float4> materialAtlas = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtMaterialAtlas)];
+    Texture2DArray<float4> albedoAtlas = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtAlbedoAtlas)];
+    Texture2DArray<float4> normalAtlas = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtNormalAtlas)];
+    Texture2DArray<float4> materialAtlas = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtMaterialAtlas)];
 
     sampleOut.albedo = albedoAtlas.SampleLevel(g_linearClamp, atlasUv, 0.0f).rgb;
 #if TERRAIN_RVT_ENABLE_HOT_SAMPLE_DEBUG
@@ -1711,7 +1713,7 @@ bool TerrainRvtTrySampleMaterial(
 
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].materialSampleHits, 1u);
         InterlockedXor(stats[0].materialSampleRequestedPageXor, sampleOut.requestedPageTableIndex);
         InterlockedXor(stats[0].materialSampleResidentPageXor, sampleOut.residentPageTableIndex);
@@ -1752,7 +1754,7 @@ bool TerrainRvtTrySampleNormalBiasedFromMaterialSample(
         return false;
     }
 
-    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtInfo)];
+    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtInfo)];
     const TerrainRvtInfo info = infoBuffer[0];
     const uint biasedMip = min(baseSample.requestedMip + mipBias, baseSample.terrainClipCount - 1u);
 
@@ -1800,7 +1802,7 @@ bool TerrainRvtTrySampleNormalBiasedFromMaterialSample(
     TerrainRvtMarkVisited(residentAddress.pageTableIndex);
     float3 atlasUv;
     TerrainRvtPhysicalPageUv(info, physicalPageIndex, residentAddress.pageUv, atlasUv);
-    Texture2DArray<float4> normalAtlas = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtNormalAtlas)];
+    Texture2DArray<float4> normalAtlas = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtNormalAtlas)];
     normalTS = TerrainRvtDecodeNormal(normalAtlas.SampleLevel(g_linearClamp, atlasUv, 0.0f).xy);
     normalWS = TerrainRvtTangentToWorldNormal(normalTS, normalWSBase);
     return true;
@@ -1825,7 +1827,7 @@ bool TerrainRvtTrySampleNormalBiased(
         return false;
     }
 
-    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtInfo)];
+    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtInfo)];
     StructuredBuffer<TerrainSetInfo> terrainSets = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Sets)];
     const TerrainRvtInfo info = infoBuffer[0];
     const TerrainSetInfo terrain = terrainSets[terrainSetIndex];
@@ -1903,7 +1905,7 @@ bool TerrainRvtTrySampleNormalBiased(
     TerrainRvtMarkVisited(residentAddress.pageTableIndex);
     float3 atlasUv;
     TerrainRvtPhysicalPageUv(info, physicalPageIndex, residentAddress.pageUv, atlasUv);
-    Texture2DArray<float4> normalAtlas = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtNormalAtlas)];
+    Texture2DArray<float4> normalAtlas = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtNormalAtlas)];
     normalTS = TerrainRvtDecodeNormal(normalAtlas.SampleLevel(g_linearClamp, atlasUv, 0.0f).xy);
     normalWS = TerrainRvtTangentToWorldNormal(normalTS, normalWSBase);
     return true;
@@ -1917,14 +1919,14 @@ void TerrainRvtMarkPageTableIndex(uint pageTableIndex, uint contentMask)
         return;
     }
 #endif
-    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtInfo)];
+    StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtInfo)];
     TerrainRvtInfo info = infoBuffer[0];
     if (pageTableIndex >= info.maxVirtualPageTableEntries)
     {
         return;
     }
 
-    StructuredBuffer<uint> pageTable = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPageTable)];
+    StructuredBuffer<uint> pageTable = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtPageTable)];
     const uint currentEntry = pageTable[pageTableIndex];
     uint physicalPageIndex = 0u;
     uint currentContentMask = 0u;
@@ -1936,7 +1938,7 @@ void TerrainRvtMarkPageTableIndex(uint pageTableIndex, uint contentMask)
         if (physicalPageIndex < info.maxPhysicalPages)
         {
 #if TERRAIN_RVT_VALIDATE_SAMPLE_OWNER
-            StructuredBuffer<uint4> physicalPageOwner = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPhysicalPageOwner)];
+            StructuredBuffer<uint4> physicalPageOwner = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtPhysicalPageOwner)];
             const uint4 owner = physicalPageOwner[physicalPageIndex];
             ownerValid = (owner.z & TERRAIN_RVT_PHYSICAL_PAGE_RESIDENT) != 0u && owner.x == pageTableIndex;
 #else
@@ -1947,7 +1949,7 @@ void TerrainRvtMarkPageTableIndex(uint pageTableIndex, uint contentMask)
                 ConstantBuffer<TerrainFrameConstants> terrainFrame = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Frame)];
                 if (TERRAIN_RVT_TELEMETRY_ENABLED(terrainFrame))
                 {
-                    RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+                    RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
                     InterlockedAdd(stats[0].residentHits, 1u);
                 }
                 TerrainRvtMarkVisited(pageTableIndex);
@@ -1955,9 +1957,9 @@ void TerrainRvtMarkPageTableIndex(uint pageTableIndex, uint contentMask)
         }
     }
 
-    RWStructuredBuffer<uint> requestMasks = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtRequestMasks)];
-    RWStructuredBuffer<TerrainRvtPageRequest> requestList = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtRequestList)];
-    RWStructuredBuffer<uint> counters = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtCounters)];
+    RWStructuredBuffer<uint> requestMasks = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtRequestMasks)];
+    RWStructuredBuffer<TerrainRvtPageRequest> requestList = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtRequestList)];
+    RWStructuredBuffer<uint> counters = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtCounters)];
     ConstantBuffer<TerrainFrameConstants> terrainFrame = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Frame)];
     const bool telemetryEnabled = TERRAIN_RVT_TELEMETRY_ENABLED(terrainFrame);
 
@@ -1974,24 +1976,24 @@ void TerrainRvtMarkPageTableIndex(uint pageTableIndex, uint contentMask)
     }
     const uint missingMask = ownerValid ? (requestedMask & ~currentContentMask) : requestedMask;
 
-    StructuredBuffer<TerrainRvtPageTag> pageTags = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPageKeys)];
+    StructuredBuffer<TerrainRvtPageTag> pageTags = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtPageKeys)];
     const TerrainRvtPageTag tag = pageTags[pageTableIndex];
 
     if (telemetryEnabled && (missingMask & TERRAIN_RVT_CONTENT_HEIGHT) != 0u)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].heightRequests, 1u);
         InterlockedAdd(stats[0].heightRequestMipHistogram[TerrainRvtTelemetryMipBin(tag.clipLevel)], 1u);
     }
     if (telemetryEnabled && (missingMask & TERRAIN_RVT_CONTENT_MATERIAL) != 0u)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedAdd(stats[0].materialRequests, 1u);
         InterlockedAdd(stats[0].materialRequestMipHistogram[TerrainRvtTelemetryMipBin(tag.clipLevel)], 1u);
     }
     if (telemetryEnabled)
     {
-        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+        RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
         InterlockedXor(stats[0].requestPageTableXor, pageTableIndex);
         InterlockedMin(stats[0].requestPageTableMin, pageTableIndex);
         InterlockedMax(stats[0].requestPageTableMax, pageTableIndex);
@@ -2024,7 +2026,7 @@ void TerrainRvtMarkPageTableIndex(uint pageTableIndex, uint contentMask)
         InterlockedAdd(counters[TERRAIN_RVT_COUNTER_OVERFLOW_COUNT], 1u);
         if (telemetryEnabled)
         {
-            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
             InterlockedAdd(stats[0].requestOverflows, 1u);
         }
     }

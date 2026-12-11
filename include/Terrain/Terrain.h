@@ -152,13 +152,14 @@ void EnsurePersistent(Persistent& persistent, const RvtConfig& config, bool rvt)
 void RegisterResources(org::RenderGraph& graph, const Persistent& persistent, bool rvt);
 
 // Declares, on a host pass that calls terrain.sample, the frame, the material rows and (with rvt) the pages it reads and the
-// request buffers it writes. Without rvt the pass's shaders still name the RVT: bind kRvtResourcePrefix as absent.
+// request buffers it writes. Without rvt the pass's shaders still name the RVT, as optional slots: they bind as absent.
 // Declaring the host's own texture reads (terrain.textures) is the host's.
 void DeclareSampling(org::PassBuilder& builder, bool rvt);
 
 // What DeclareSampling declares, as shader interface resources: for a host whose terrain sampling runs inside another module's
 // passes, which declare a host shader interface's list (ClusterLOD's clod.material.displacement.terrain). The list follows
-// this module, so the host appends it rather than restating it.
+// this module, so the host appends it rather than restating it. The RVT's entries are optional: a pass declares them only
+// when its graph has the RVT.
 std::vector<org::modules::ShaderInterfaceResource> SamplingInterfaceResources(bool rvt);
 
 // The defines the module's kernels compile with (TERRAIN_RVT_COMPRESSED, TERRAIN_RVT_TELEMETRY), which a host forwards into

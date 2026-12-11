@@ -619,6 +619,7 @@ std::vector<org::modules::ShaderInterfaceResource> SamplingInterfaceResources(bo
     for (const auto name : { res::Sets, res::Layers, res::StochasticLayers, res::LayerRefs, res::Regions, res::WeightBlocks })
         add(name, ShaderInterfaceAccess::ShaderResource);
     if (!rvt) return resources;
+    const size_t firstRvt = resources.size();
     for (const auto name : { res::RvtInfo, res::RvtClipInfos, res::RvtPageTable, res::RvtPageKeys, res::RvtPhysicalPageOwner,
              res::RvtPhysicalPageAtlas, res::RvtHeightResidentCache, res::RvtHeightAtlas, res::RvtAlbedoAtlas, res::RvtNormalAtlas,
              res::RvtMaterialAtlas })
@@ -626,6 +627,9 @@ std::vector<org::modules::ShaderInterfaceResource> SamplingInterfaceResources(bo
     // The samplers' page requests, and their statistics with telemetry.
     for (const auto name : { res::RvtRequestMasks, res::RvtRequestList, res::RvtCounters, res::RvtStats })
         add(name, ShaderInterfaceAccess::UnorderedAccess);
+    // Optional: a graph without the RVT has none of them, and the samplers name them as optional slots (terrainRvtCommon.hlsli).
+    // DeclareSampling declares them all the same.
+    for (size_t i = firstRvt; i < resources.size(); ++i) resources[i].optional = true;
     return resources;
 }
 

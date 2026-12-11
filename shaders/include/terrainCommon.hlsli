@@ -1304,7 +1304,7 @@ float TerrainSampleGeometricHeightInternal(uint terrainSetIndex, float3 position
         const bool telemetryEnabled = TERRAIN_RVT_TELEMETRY_ENABLED(terrainFrame);
         if (telemetryEnabled)
         {
-            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
             InterlockedAdd(stats[0].heightFullSampleAttempts, 1u);
         }
         if (terrainFrame.rvtEnabled != 0u && terrainFrame.rvtForceDirect == 0u)
@@ -1321,7 +1321,7 @@ float TerrainSampleGeometricHeightInternal(uint terrainSetIndex, float3 position
             {
                 if (telemetryEnabled)
                 {
-                    RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+                    RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
                     InterlockedAdd(stats[0].heightFullSampleHits, 1u);
                 }
                 return rvtHeight;
@@ -1329,7 +1329,7 @@ float TerrainSampleGeometricHeightInternal(uint terrainSetIndex, float3 position
         }
         else if (telemetryEnabled)
         {
-            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtStats)];
+            RWStructuredBuffer<TerrainRvtStats> stats = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtStats)];
             InterlockedAdd(stats[0].heightFallbacks, 1u);
             if (terrainFrame.rvtEnabled == 0u)
             {
@@ -1548,7 +1548,7 @@ void TerrainSampleGeometricHeightRvtOnlyOrDirectFallback3(
                 ctx.terrain,
                 ctx.terrainClipCount,
                 sqrt(max(maxFootprintWorldSq, 1.0e-8f)));
-            StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtClipInfos)];
+            StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtClipInfos)];
             const TerrainRvtClipInfo sharedClipInfo = clipInfos[TerrainRvtClipInfoIndex(ctx.info, terrainSetIndex, sharedMip)];
             TerrainRvtTrySampleHeightContextAtClipInfo3(
                 ctx,
