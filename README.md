@@ -52,7 +52,8 @@ The world convention is fixed: Y up, terrain x is world x, and terrain y is −w
 BasicRenderer is a worked example:
 - `BasicRenderer/src/Integrations/Terrain/BrTerrain.cpp` covers settings, the frame and the extension.
 - `BasicRenderer/shaders/host/terrain/terrain_textures.hlsli` implements texture streaming.
-- `BasicRenderer/shaders/Include/materials/terrainMaterial.hlsli` adapts `TerrainSurface` to its `MaterialInputs`.
+- `BasicRenderer/shaders/Include/materials/terrainMaterial.hlsli` carries `TerrainSurface` as terrain's own surface. It never
+  becomes `MaterialInputs`. Evaluation writes it through the surface encoder (`terrainSurfaceWrite.hlsli`).
 
 ## The RVT
 
