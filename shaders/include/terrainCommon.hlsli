@@ -13,18 +13,6 @@ static const float TERRAIN_DEFAULT_STOCHASTIC_SCALE = 3.4641016f;
 static const float TERRAIN_PARALLAX_MIN_LAYER_WEIGHT = 0.02f;
 static const float TERRAIN_PARALLAX_MIN_FADE = 0.01f;
 static const float TERRAIN_DEFAULT_LAYER_UV_SCALE = 24.0f / 4096.0f;
-#if defined(TERRAIN_REGION_GROUPSHARED_WEIGHTS)
-// The samples and the six words below must fit in 32768 bytes of group shared memory together; 8192 samples alone
-// filled it, so the shader never compiled. A region with more samples reads the rest from the weight blocks.
-static const uint TERRAIN_SHARED_WEIGHT_SAMPLE_CAPACITY = 8184u;
-groupshared float g_terrainSharedWeightSamples[TERRAIN_SHARED_WEIGHT_SAMPLE_CAPACITY];
-groupshared uint g_terrainSharedWeightSampleCount;
-groupshared uint g_terrainSharedWeightBaseSample;
-groupshared uint g_terrainSharedRegionWeightBlockStart;
-groupshared uint g_terrainSharedRegionLayerRefStart;
-groupshared int g_terrainSharedRegionX;
-groupshared int g_terrainSharedRegionY;
-#endif
 
 // What a terrain evaluation produces: material parameters (never lit colour; the host shades them) and debug state.
 struct TerrainSurface
@@ -37,10 +25,12 @@ struct TerrainSurface
     float opacity;
     float ambientOcclusion;
     uint parallaxApplied;
-    // The dominant glint layer's glint (TerrainLayerInfo.glintParameters, the host's packed slab glint) and the UV its
+    // The dominant glint layer's glint (TerrainLayerInfo's glint fields) and the UV its
     // lattice lies in: that layer's UV, terrain XY times its uvScale, with its screen-space gradients.
     uint glintEnabled;
-    float4 glintParameters;
+    float glintDensity;
+    float glintMicroRoughness;
+    float glintFilterWidth;
     float2 glintUv;
     float2 glintDUVdx;
     float2 glintDUVdy;
@@ -871,28 +861,6 @@ float TerrainLoadWeightSampleIndex(
     {
         return 0.0f;
     }
-#if defined(TERRAIN_REGION_GROUPSHARED_WEIGHTS)
-#if defined(TERRAIN_REGION_KNOWN_REGION)
-    uint sharedSampleIndex = weightIndex - g_terrainSharedWeightBaseSample;
-    if (sharedSampleIndex < g_terrainSharedWeightSampleCount)
-    {
-        return g_terrainSharedWeightSamples[sharedSampleIndex];
-    }
-#else
-    if (region.weightBlockStart == g_terrainSharedRegionWeightBlockStart &&
-        region.layerRefStart == g_terrainSharedRegionLayerRefStart &&
-        region.regionX == g_terrainSharedRegionX &&
-        region.regionY == g_terrainSharedRegionY &&
-        weightIndex >= g_terrainSharedWeightBaseSample)
-    {
-        uint sharedSampleIndex = weightIndex - g_terrainSharedWeightBaseSample;
-        if (sharedSampleIndex < g_terrainSharedWeightSampleCount)
-        {
-            return g_terrainSharedWeightSamples[sharedSampleIndex];
-        }
-    }
-#endif
-#endif
     uint packedWeights = weightBlocks[weightIndex >> 2u];
     return float((packedWeights >> ((weightIndex & 3u) * 8u)) & 0xFFu) * (1.0f / 255.0f);
 }
@@ -911,48 +879,6 @@ float TerrainLoadWeightSample(
     uint weightIndex = terrain.weightBlockBase + region.weightBlockStart + localLayer * region.weightSamplesPerLayer + sampleIndex;
     return TerrainLoadWeightSampleIndex(weightBlocks, terrain, region, weightIndex);
 }
-
-#if defined(TERRAIN_REGION_GROUPSHARED_WEIGHTS)
-void TerrainLoadRegionWeightBlocksToShared(
-    StructuredBuffer<TerrainSetInfo> terrainSets,
-    StructuredBuffer<TerrainRegionInfo> terrainRegions,
-    StructuredBuffer<uint> terrainWeightBlocks,
-    uint terrainSetIndex,
-    uint regionIndex,
-    uint groupIndex)
-{
-    if (groupIndex == 0u)
-    {
-        TerrainSetInfo terrain = terrainSets[terrainSetIndex];
-        TerrainRegionInfo region = terrainRegions[regionIndex];
-        uint requestedSamples = region.weightSamplesPerLayer * region.layerRefCount;
-        g_terrainSharedWeightSampleCount = min(requestedSamples, TERRAIN_SHARED_WEIGHT_SAMPLE_CAPACITY);
-        g_terrainSharedWeightBaseSample = terrain.weightBlockBase + region.weightBlockStart;
-        g_terrainSharedRegionWeightBlockStart = region.weightBlockStart;
-        g_terrainSharedRegionLayerRefStart = region.layerRefStart;
-        g_terrainSharedRegionX = region.regionX;
-        g_terrainSharedRegionY = region.regionY;
-    }
-    GroupMemoryBarrierWithGroupSync();
-
-    for (uint i = groupIndex; i < g_terrainSharedWeightSampleCount; i += MATERIAL_EXECUTION_GROUP_SIZE)
-    {
-        uint globalSample = g_terrainSharedWeightBaseSample + i;
-        TerrainSetInfo terrain = terrainSets[terrainSetIndex];
-        if (globalSample < terrain.weightBlockBase + terrain.weightBlockCount)
-        {
-            uint packedWeights = terrainWeightBlocks[globalSample >> 2u];
-            g_terrainSharedWeightSamples[i] =
-                float((packedWeights >> ((globalSample & 3u) * 8u)) & 0xFFu) * (1.0f / 255.0f);
-        }
-        else
-        {
-            g_terrainSharedWeightSamples[i] = 0.0f;
-        }
-    }
-    GroupMemoryBarrierWithGroupSync();
-}
-#endif
 
 float TerrainLoadWeightRowCubic(
     StructuredBuffer<uint> weightBlocks,
@@ -1108,14 +1034,18 @@ float TerrainSampleBlendedHeightScale(uint terrainSetIndex, float3 positionWS)
 struct TerrainGlintSample
 {
     uint enabled;
-    float4 parameters;
+    float density;
+    float microRoughness;
+    float filterWidth;
     float uvScale;
 };
 
 void TerrainSetSurfaceGlint(inout TerrainSurface surface, TerrainGlintSample glint, float3 positionWS, float3 dpdxWS, float3 dpdyWS)
 {
     surface.glintEnabled = glint.enabled;
-    surface.glintParameters = glint.parameters;
+    surface.glintDensity = glint.density;
+    surface.glintMicroRoughness = glint.microRoughness;
+    surface.glintFilterWidth = glint.filterWidth;
     surface.glintUv = TerrainXYFromWorldPosition(positionWS) * glint.uvScale;
     surface.glintDUVdx = TerrainXYDerivativeFromWorldDerivative(dpdxWS) * glint.uvScale;
     surface.glintDUVdy = TerrainXYDerivativeFromWorldDerivative(dpdyWS) * glint.uvScale;
@@ -1125,7 +1055,9 @@ TerrainGlintSample TerrainSampleDominantGlint(uint terrainSetIndex, float3 posit
 {
     TerrainGlintSample result;
     result.enabled = 0u;
-    result.parameters = float4(1.0e6f, 0.02f, 1.0f, 0.0f);
+    result.density = 1.0e6f;
+    result.microRoughness = 0.02f;
+    result.filterWidth = 1.0f;
     result.uvScale = 1.0f;
 
     StructuredBuffer<TerrainSetInfo> terrainSets = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Sets)];
@@ -1189,7 +1121,9 @@ TerrainGlintSample TerrainSampleDominantGlint(uint terrainSetIndex, float3 posit
         }
         bestWeight = weight;
         result.enabled = 1u;
-        result.parameters = layer.glintParameters;
+        result.density = layer.glintDensity;
+        result.microRoughness = layer.glintMicroRoughness;
+        result.filterWidth = layer.glintFilterWidth;
         result.uvScale = layer.uvScale;
     }
     return result;
@@ -1613,10 +1547,6 @@ void TerrainEvaluateSurface(
     inout TerrainSurface surface)
 {
 
-#if defined(TERRAIN_REGION_KNOWN_REGION)
-    terrainSetIndex = IndirectCommandSignatureRootConstant0;
-#endif
-
     ConstantBuffer<TerrainFrameConstants> terrainFrame = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Frame)];
 
 #if !defined(TERRAIN_RVT_GENERATION)
@@ -1746,21 +1676,6 @@ void TerrainEvaluateSurface(
     }
 
     float2 terrainXY = TerrainXYFromWorldPosition(positionWS);
-#if defined(TERRAIN_REGION_KNOWN_REGION)
-    uint regionIndex = IndirectCommandSignatureRootConstant1;
-    if (regionIndex < terrain.regionBase || regionIndex >= terrain.regionBase + terrain.regionCount)
-    {
-        return;
-    }
-
-    TerrainRegionInfo region = terrainRegions[regionIndex];
-    if (region.layerRefCount == 0u || region.weightSampleSide < 2u)
-    {
-        return;
-    }
-
-    float2 regionOrigin = float2(region.regionX, region.regionY) * terrain.regionSizeWorld;
-#else
     int2 regionCoord = int2(floor(terrainXY / terrain.regionSizeWorld));
     uint2 localRegion;
     localRegion.x = (uint)(regionCoord.x - terrain.minRegionX);
@@ -1783,7 +1698,6 @@ void TerrainEvaluateSurface(
     }
 
     float2 regionOrigin = float2(regionCoord) * terrain.regionSizeWorld;
-#endif
     float2 regionLocal = terrainXY - regionOrigin;
 
     float2 terrainXYDdx = TerrainXYDerivativeFromWorldDerivative(dpdxWS);
@@ -1812,7 +1726,9 @@ void TerrainEvaluateSurface(
     float bestGlintWeight = 0.0f;
     TerrainGlintSample glint;
     glint.enabled = 0u;
-    glint.parameters = float4(1.0e6f, 0.02f, 1.0f, 0.0f);
+    glint.density = 1.0e6f;
+    glint.microRoughness = 0.02f;
+    glint.filterWidth = 1.0f;
     glint.uvScale = 1.0f;
     float weightSum = 0.0f;
     float heightSum = 0.0f;
@@ -1971,7 +1887,9 @@ void TerrainEvaluateSurface(
         {
             bestGlintWeight = weight;
             glint.enabled = 1u;
-            glint.parameters = layer.glintParameters;
+            glint.density = layer.glintDensity;
+            glint.microRoughness = layer.glintMicroRoughness;
+            glint.filterWidth = layer.glintFilterWidth;
             glint.uvScale = layer.uvScale;
         }
 

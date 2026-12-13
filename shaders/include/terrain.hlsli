@@ -20,8 +20,6 @@
 // What a host defines before including this:
 //   TERRAIN_SECONDARY_HITS, TERRAIN_HIT_IS_PRIMARY()   the caller evaluates ray hits; at a secondary hit (the expression is
 //                                          false) there is no parallax, no glint and no stochastic tiling
-//   TERRAIN_REGION_KNOWN_REGION            the set and region come from IndirectCommandSignatureRootConstant0/1 (region-binned
-//                                          dispatches); TERRAIN_REGION_GROUPSHARED_WEIGHTS: the group stages the region's weights
 //   TERRAIN_RVT_TELEMETRY                  the samplers count into terrain::res::RvtStats while TerrainFrameConstants::rvtTelemetry
 // and it implements terrain.textures (TerrainHost/terrain_textures.hlsli; TerrainShaders/include/terrainTextures.hlsli).
 

@@ -59,7 +59,12 @@ struct TerrainLayerInfo
     float heightScale;
     float roughnessScale;
     float specularLevel;
-    float4 glintParameters;
+    // The layer's glint (with TERRAIN_LAYER_FLAG_GLINT): candidate facets per unit UV area, one facet's lobe width (alpha*)
+    // and the pixel filter's width in pixels. The lattice lies in the layer's UV (terrain XY times uvScale).
+    float glintDensity;
+    float glintMicroRoughness;
+    float glintFilterWidth;
+    float glintPad;
 };
 
 struct TerrainStochasticLayerInfo

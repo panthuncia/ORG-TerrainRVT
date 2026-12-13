@@ -34,7 +34,7 @@ makes it once, when it makes the host data). It holds:
 - `persistent`, `rvt`, `rvtConfig`: the resources made current for this build, whether the RVT runs, and its shape.
 - `insertPoint`: where the passes go. They must come before the first pass that samples the terrain. Requests are last frame's,
   so nothing this frame needs to come first. BasicRenderer computes the point from its recipe: after material binning, and
-  before region evaluation and the descriptor resolve.
+  before material evaluation and the descriptor resolve.
 - `declareTextures`: what the host's texture implementation reads. It is declared on the RVT passes that sample textures (the
   stale-page refresh and the bake).
 - `telemetry`, `techniquePath`.
@@ -52,8 +52,11 @@ The world convention is fixed: Y up, terrain x is world x, and terrain y is −w
 BasicRenderer is a worked example:
 - `BasicRenderer/src/Integrations/Terrain/BrTerrain.cpp` covers settings, the frame and the extension.
 - `BasicRenderer/shaders/host/terrain/terrain_textures.hlsli` implements texture streaming.
-- `BasicRenderer/shaders/Include/materials/terrainMaterial.hlsli` carries `TerrainSurface` as terrain's own surface. It never
-  becomes `MaterialInputs`. Evaluation writes it through the surface encoder (`terrainSurfaceWrite.hlsli`).
+- `BasicRenderer/shaders/Include/materials/terrainMaterial.hlsli` carries `TerrainSurface` as terrain's own surface.
+  Terrain shades through a compiled material program (OP7.2): BasicRenderer's terrain graph calls its custom nodes
+  (`BasicRenderer/shaders/host/materials/terrain_surface_node.hlsli`), which evaluate `TerrainEvaluateSurface` and turn the
+  surface into the program's closure. The module names no materials type: a layer's glint is its own fields
+  (`TerrainLayerInfo::glintDensity`, `glintMicroRoughness`, `glintFilterWidth`), not the materials module's packing.
 
 ## The RVT
 
