@@ -1031,6 +1031,75 @@ float TerrainSampleBlendedHeightScale(uint terrainSetIndex, float3 positionWS)
     return weightSum > 1.0e-4f ? heightScaleSum / weightSum : 0.0f;
 }
 
+// The terrain's base surface at a world position: the height (world Y) of its region's height lattice, bilinear, and the
+// normal of that bilinear patch (world, +Y up). The host gives a region heights in the set's weight blocks
+// (TerrainRegionInfo.surfaceHeightWord: the lattice side N, then N * N heights, rows along terrain Y, at ((i - 1) / (N - 3)) of
+// the region). False outside the set's regions or where a region has none.
+bool TerrainSampleSurfaceHeight(uint terrainSetIndex, float3 positionWS, out float height, out float3 normalWS)
+{
+    height = 0.0f;
+    normalWS = float3(0.0f, 1.0f, 0.0f);
+    StructuredBuffer<TerrainSetInfo> terrainSets = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Sets)];
+    StructuredBuffer<TerrainRegionInfo> terrainRegions = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Regions)];
+    StructuredBuffer<uint> terrainWeightBlocks = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::WeightBlocks)];
+    uint setCount = 0u;
+    uint setStride = 0u;
+    terrainSets.GetDimensions(setCount, setStride);
+    if (terrainSetIndex >= setCount)
+    {
+        return false;
+    }
+    const TerrainSetInfo terrain = terrainSets[terrainSetIndex];
+    if (terrain.regionSizeWorld <= 0.0f || terrain.regionCountX == 0u || terrain.regionCountY == 0u)
+    {
+        return false;
+    }
+    const float2 terrainXY = TerrainXYFromWorldPosition(positionWS);
+    const int2 regionCoord = int2(floor(terrainXY / terrain.regionSizeWorld));
+    if (regionCoord.x < terrain.minRegionX || regionCoord.y < terrain.minRegionY)
+    {
+        return false;
+    }
+    const uint2 localRegion = uint2(regionCoord - int2(terrain.minRegionX, terrain.minRegionY));
+    if (localRegion.x >= terrain.regionCountX || localRegion.y >= terrain.regionCountY)
+    {
+        return false;
+    }
+    const uint regionIndex = terrain.regionBase + localRegion.y * terrain.regionCountX + localRegion.x;
+    if (regionIndex >= terrain.regionBase + terrain.regionCount)
+    {
+        return false;
+    }
+    const TerrainRegionInfo region = terrainRegions[regionIndex];
+    if (region.surfaceHeightWord == 0u)
+    {
+        return false;
+    }
+    const uint first = (terrain.weightBlockBase >> 2u) + region.surfaceHeightWord - 1u;
+    const uint end = (terrain.weightBlockBase + terrain.weightBlockCount + 3u) >> 2u;
+    const uint side = terrainWeightBlocks[first];
+    if (side < 3u || first + 1u + side * side > end)
+    {
+        return false;
+    }
+    const float cells = float(side - 3u);
+    const float2 lattice = (terrainXY - float2(regionCoord) * terrain.regionSizeWorld) / terrain.regionSizeWorld * cells + 1.0f;
+    const int2 i0 = clamp(int2(floor(lattice)), 0, int(side) - 2);
+    const float2 f = saturate(lattice - float2(i0));
+    const uint row0 = first + 1u + uint(i0.y) * side + uint(i0.x);
+    const uint row1 = row0 + side;
+    const float h00 = asfloat(terrainWeightBlocks[row0]);
+    const float h10 = asfloat(terrainWeightBlocks[row0 + 1u]);
+    const float h01 = asfloat(terrainWeightBlocks[row1]);
+    const float h11 = asfloat(terrainWeightBlocks[row1 + 1u]);
+    height = lerp(lerp(h00, h10, f.x), lerp(h01, h11, f.x), f.y);
+    const float spacing = terrain.regionSizeWorld / cells;
+    const float dhdx = (lerp(h10, h11, f.y) - lerp(h00, h01, f.y)) / spacing;  // along terrain X: world +x
+    const float dhdty = (lerp(h01, h11, f.x) - lerp(h00, h10, f.x)) / spacing; // along terrain Y: world -z
+    normalWS = normalize(float3(-dhdx, 1.0f, dhdty));
+    return true;
+}
+
 struct TerrainGlintSample
 {
     uint enabled;

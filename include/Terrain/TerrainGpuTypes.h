@@ -108,7 +108,7 @@ struct TerrainRegionInfo
     uint weightBlockStart;
     uint weightSampleSide;
     uint weightSamplesPerLayer;
-    uint pad1;
+    uint surfaceHeightWord; // 1 + its base surface heights' first word after the set's weight blocks' base word (0: none; TerrainSampleSurfaceHeight)
 };
 
 struct TerrainSetInfo
