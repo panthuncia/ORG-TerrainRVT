@@ -157,7 +157,7 @@ void RegisterResources(org::RenderGraph& graph, const Persistent& persistent, bo
 void DeclareSampling(org::PassBuilder& builder, bool rvt);
 
 // What DeclareSampling declares, as shader interface resources: for a host whose terrain sampling runs inside another module's
-// passes, which declare a host shader interface's list (ClusterLOD's clod.material.displacement.terrain). The list follows
+// passes, which declare a host shader interface's list. The list follows
 // this module, so the host appends it rather than restating it. The RVT's entries are optional: a pass declares them only
 // when its graph has the RVT.
 std::vector<org::modules::ShaderInterfaceResource> SamplingInterfaceResources(bool rvt);
