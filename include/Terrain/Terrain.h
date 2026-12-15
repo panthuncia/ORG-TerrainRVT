@@ -40,6 +40,12 @@ inline constexpr std::string_view kShaderPrefix = "TerrainShaders/";
 // The prefix of the host's implementations of the module's HLSL interfaces (terrain_textures.hlsli): the module's shaders include them
 // under it, and the host registers it for the folder its implementations are in.
 inline constexpr std::string_view kHostShaderPrefix = "TerrainHost/";
+// The surface nodes' declarations (README.md, "Surface nodes"), staged at the shader root: a MaterialX document of the nodes a host
+// implements in kHostShaderPrefix + "terrain_material_nodes.hlsli" over terrain.sample, for a host whose materials call them.
+inline constexpr std::string_view kProviderLibrary = "terrain_providers.mtlx";
+// The name the document gives what those nodes read: SamplingInterfaceResources(true), which a host declares on the passes that
+// run them.
+inline constexpr std::string_view kSamplingResources = "terrain.sampling";
 
 // The names the module's shaders read by (ResourceDescriptorIndex(Terrain::Sets)). A host registers its scan prefix
 // ("Terrain::") with its descriptor-index patching.

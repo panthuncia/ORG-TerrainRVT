@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <!--
+    The terrain's surface nodes, declared for a host whose materials compile from MaterialX node graphs (README.md, "Surface
+    nodes"). The module links no materials library: this document is data a host loads as a provider library (the target
+    brhlsl and the br* attributes are that host's terms). Each node is implemented by the host, in TerrainHost/terrain_material_nodes.hlsli
+    (the file names resolve under the host prefix, kHostShaderPrefix), over the module's terrain.sample (TerrainEvaluateSurface,
+    TerrainSampleGeometricHeight*):
+
+      ND_terrain_surface     TerrainSurfaceNode     the terrain's surface: one slab, with the dominant layer's glint
+      ND_terrain_height      TerrainHeightNode      the blended layer height, for blending and displacement
+      ND_terrain_occlusion   TerrainOcclusionNode   the layers' ambient occlusion
+
+    Every node takes the world position (its screen gradients pass through: brderivative passthrough:position), the shading
+    normal, vertex colour 0 and two per-instance values: the terrain set and the sample flags (TERRAIN_SAMPLE_*). They read the
+    module's sampling resources, which a host declares on every pass that runs them: the resource set terrain.sampling
+    (Terrain.h kSamplingResources: SamplingInterfaceResources(true)).
+
+    brversion: 2 since the nodes moved from the host's own registration to this document (their file and functions changed).
+  -->
+  <nodedef name="ND_terrain_surface" node="terrain_surface" nodegroup="pbr" brshape="slab+glint"
+           doc="The terrain's layered surface at a world position.">
+    <input name="position" type="vector3" defaultgeomprop="Pworld" />
+    <input name="normal" type="vector3" defaultgeomprop="Nworld" />
+    <input name="color" type="color3" value="1, 1, 1" />
+    <input name="terrain_set" type="integer" value="0" />
+    <input name="sample_flags" type="integer" value="0" />
+    <output name="out" type="brsurface" />
+  </nodedef>
+  <implementation name="IM_terrain_surface_brhlsl" nodedef="ND_terrain_surface" target="brhlsl" file="terrain_material_nodes.hlsli"
+                  function="TerrainSurfaceNode" brderivative="passthrough:position" brrequires="position, normal, color, gradients"
+                  brresources="terrain.sampling" brversion="2" />
+
+  <nodedef name="ND_terrain_height" node="terrain_height" nodegroup="procedural"
+           doc="The terrain's blended layer height at a world position.">
+    <input name="position" type="vector3" defaultgeomprop="Pworld" />
+    <input name="normal" type="vector3" defaultgeomprop="Nworld" />
+    <input name="color" type="color3" value="1, 1, 1" />
+    <input name="terrain_set" type="integer" value="0" />
+    <input name="sample_flags" type="integer" value="0" />
+    <output name="out" type="float" />
+  </nodedef>
+  <implementation name="IM_terrain_height_brhlsl" nodedef="ND_terrain_height" target="brhlsl" file="terrain_material_nodes.hlsli"
+                  function="TerrainHeightNode" brderivative="passthrough:position" brrequires="position, normal, color, gradients"
+                  brresources="terrain.sampling" brversion="2" />
+
+  <nodedef name="ND_terrain_occlusion" node="terrain_occlusion" nodegroup="procedural"
+           doc="The terrain layers' ambient occlusion at a world position.">
+    <input name="position" type="vector3" defaultgeomprop="Pworld" />
+    <input name="normal" type="vector3" defaultgeomprop="Nworld" />
+    <input name="color" type="color3" value="1, 1, 1" />
+    <input name="terrain_set" type="integer" value="0" />
+    <input name="sample_flags" type="integer" value="0" />
+    <output name="out" type="float" />
+  </nodedef>
+  <implementation name="IM_terrain_occlusion_brhlsl" nodedef="ND_terrain_occlusion" target="brhlsl" file="terrain_material_nodes.hlsli"
+                  function="TerrainOcclusionNode" brderivative="passthrough:position" brrequires="position, normal, color, gradients"
+                  brresources="terrain.sampling" brversion="2" />
+</materialx>

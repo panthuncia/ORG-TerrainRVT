@@ -53,10 +53,18 @@ BasicRenderer is a worked example:
 - `BasicRenderer/src/Integrations/Terrain/BrTerrain.cpp` covers settings, the frame and the extension.
 - `BasicRenderer/shaders/host/terrain/terrain_textures.hlsli` implements texture streaming.
 - `BasicRenderer/shaders/Include/materials/terrainMaterial.hlsli` carries `TerrainSurface` as terrain's own surface.
-  Terrain shades through a compiled material program (OP7.2): BasicRenderer's terrain graph calls its custom nodes
-  (`BasicRenderer/shaders/host/materials/terrain_surface_node.hlsli`), which evaluate `TerrainEvaluateSurface` and turn the
+  BasicRenderer's terrain graph calls the surface nodes below, implemented in
+  `BasicRenderer/shaders/host/terrain/terrain_material_nodes.hlsli`, which evaluate `TerrainEvaluateSurface` and turn the
   surface into the program's closure. The module names no materials type: a layer's glint is its own fields
   (`TerrainLayerInfo::glintDensity`, `glintMicroRoughness`, `glintFilterWidth`), not the materials module's packing.
+
+**Surface nodes.** `shaders/terrain_providers.mtlx` (`kProviderLibrary`, staged at the shader root) declares three nodes for
+a host whose materials compile from MaterialX node graphs: `ND_terrain_surface` (one slab with the dominant layer's glint),
+`ND_terrain_height` and `ND_terrain_occlusion`. Each takes the world position, normal, vertex colour 0, the terrain set and the
+sample flags. The document is data: the module links no materials library, and the host loads the document as a provider
+library with `TerrainHost/` as the root its files resolve under. The host implements the functions it names in
+`TerrainHost/terrain_material_nodes.hlsli`, and declares `SamplingInterfaceResources(true)` on the passes that run them (the
+document's resource set `terrain.sampling`, `kSamplingResources`).
 
 ## The RVT
 
@@ -100,7 +108,7 @@ module registers as its shader root, the `TerrainShaders/` include prefix (`terr
 of the texture interface. The staged layout:
 
 - `<dir>/` holds the kernels: `TerrainRvt.hlsl` (reset, resolve, refresh, dispatch arguments, bake, finalize, height cache,
-  clear) and `TerrainRvtEncode.hlsl`.
+  clear) and `TerrainRvtEncode.hlsl`, and `terrain_providers.mtlx`, the surface nodes' declarations.
 - `<dir>/include/` holds `terrain.hlsli` (what a host includes) and the material, parallax, RVT, encoder and texture-interface
   includes. It also holds `TerrainGpuTypes.h`.
 
