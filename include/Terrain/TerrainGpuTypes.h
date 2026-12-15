@@ -30,6 +30,10 @@ static const uint TERRAIN_LAYER_FLAG_SNOW = 1u << 0;
 static const uint TERRAIN_LAYER_FLAG_HEIGHT_FROM_DIFFUSE_ALPHA = 1u << 1;
 static const uint TERRAIN_LAYER_FLAG_PBR = 1u << 2;
 static const uint TERRAIN_LAYER_FLAG_GLINT = 1u << 3;
+// The base surface lattice's side word (TerrainRegionInfo.surfaceHeightWord): the side in the low 16 bits; with this flag the
+// N * N heights are followed by N * N colours (RGBA8 unorm, linear; the surface's vertex colour, TerrainSampleSurface).
+static const uint TERRAIN_SURFACE_SIDE_MASK = 0xffffu;
+static const uint TERRAIN_SURFACE_FLAG_COLORS = 1u << 16;
 static const uint TERRAIN_STOCHASTIC_FLAG_DIFFUSE = 1u << 0;
 static const uint TERRAIN_STOCHASTIC_FLAG_NORMAL = 1u << 1;
 static const uint TERRAIN_STOCHASTIC_FLAG_DIFFUSE_COLOR_SPACE = 1u << 2;
@@ -108,7 +112,7 @@ struct TerrainRegionInfo
     uint weightBlockStart;
     uint weightSampleSide;
     uint weightSamplesPerLayer;
-    uint surfaceHeightWord; // 1 + its base surface heights' first word after the set's weight blocks' base word (0: none; TerrainSampleSurfaceHeight)
+    uint surfaceHeightWord; // 1 + its base surface lattice's first word after the set's weight blocks' base word (0: none; TerrainSampleSurface)
 };
 
 struct TerrainSetInfo

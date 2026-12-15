@@ -1031,14 +1031,22 @@ float TerrainSampleBlendedHeightScale(uint terrainSetIndex, float3 positionWS)
     return weightSum > 1.0e-4f ? heightScaleSum / weightSum : 0.0f;
 }
 
-// The terrain's base surface at a world position: the height (world Y) of its region's height lattice, bilinear, and the
-// normal of that bilinear patch (world, +Y up). The host gives a region heights in the set's weight blocks
-// (TerrainRegionInfo.surfaceHeightWord: the lattice side N, then N * N heights, rows along terrain Y, at ((i - 1) / (N - 3)) of
-// the region). False outside the set's regions or where a region has none.
-bool TerrainSampleSurfaceHeight(uint terrainSetIndex, float3 positionWS, out float height, out float3 normalWS)
+// An RGBA8 unorm word (r in the low byte).
+float4 TerrainUnpackRGBA8(uint word)
+{
+    return float4(word & 0xffu, (word >> 8u) & 0xffu, (word >> 16u) & 0xffu, word >> 24u) * (1.0f / 255.0f);
+}
+
+// The terrain's base surface at a world position: the height (world Y) of its region's height lattice, bilinear, the normal of
+// that bilinear patch (world, +Y up) and its vertex colour (bilinear; white where the lattice has none). The host gives a region
+// its lattice in the set's weight blocks (TerrainRegionInfo.surfaceHeightWord: the side word, the lattice side N with
+// TERRAIN_SURFACE_FLAG_COLORS when colours follow, then N * N heights, rows along terrain Y, at ((i - 1) / (N - 3)) of the
+// region, then the colours, RGBA8 unorm, in the same order). False outside the set's regions or where a region has none.
+bool TerrainSampleSurface(uint terrainSetIndex, float3 positionWS, out float height, out float3 normalWS, out float3 color)
 {
     height = 0.0f;
     normalWS = float3(0.0f, 1.0f, 0.0f);
+    color = 1.0f.xxx;
     StructuredBuffer<TerrainSetInfo> terrainSets = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Sets)];
     StructuredBuffer<TerrainRegionInfo> terrainRegions = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Regions)];
     StructuredBuffer<uint> terrainWeightBlocks = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::WeightBlocks)];
@@ -1077,8 +1085,10 @@ bool TerrainSampleSurfaceHeight(uint terrainSetIndex, float3 positionWS, out flo
     }
     const uint first = (terrain.weightBlockBase >> 2u) + region.surfaceHeightWord - 1u;
     const uint end = (terrain.weightBlockBase + terrain.weightBlockCount + 3u) >> 2u;
-    const uint side = terrainWeightBlocks[first];
-    if (side < 3u || first + 1u + side * side > end)
+    const uint sideWord = terrainWeightBlocks[first];
+    const uint side = sideWord & TERRAIN_SURFACE_SIDE_MASK;
+    const bool colors = (sideWord & TERRAIN_SURFACE_FLAG_COLORS) != 0u;
+    if (side < 3u || first + 1u + side * side * (colors ? 2u : 1u) > end)
     {
         return false;
     }
@@ -1097,7 +1107,24 @@ bool TerrainSampleSurfaceHeight(uint terrainSetIndex, float3 positionWS, out flo
     const float dhdx = (lerp(h10, h11, f.y) - lerp(h00, h01, f.y)) / spacing;  // along terrain X: world +x
     const float dhdty = (lerp(h01, h11, f.x) - lerp(h00, h10, f.x)) / spacing; // along terrain Y: world -z
     normalWS = normalize(float3(-dhdx, 1.0f, dhdty));
+    if (colors)
+    {
+        const uint colorRow0 = row0 + side * side;
+        const uint colorRow1 = colorRow0 + side;
+        const float3 c00 = TerrainUnpackRGBA8(terrainWeightBlocks[colorRow0]).rgb;
+        const float3 c10 = TerrainUnpackRGBA8(terrainWeightBlocks[colorRow0 + 1u]).rgb;
+        const float3 c01 = TerrainUnpackRGBA8(terrainWeightBlocks[colorRow1]).rgb;
+        const float3 c11 = TerrainUnpackRGBA8(terrainWeightBlocks[colorRow1 + 1u]).rgb;
+        color = lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y);
+    }
     return true;
+}
+
+// The base surface's height and normal alone (TerrainSampleSurface).
+bool TerrainSampleSurfaceHeight(uint terrainSetIndex, float3 positionWS, out float height, out float3 normalWS)
+{
+    float3 color;
+    return TerrainSampleSurface(terrainSetIndex, positionWS, height, normalWS, color);
 }
 
 struct TerrainGlintSample
