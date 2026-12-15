@@ -17,7 +17,9 @@
 //   void TerrainHostRequestTopMip(uint streamingId, uint mip)   asks the host to stream mip `mip` in (a page short of it)
 // and, when the module defines TERRAIN_HOST_TEXTURE_REQUEST_OBSERVER (its page generation does), calls
 //   TERRAIN_HOST_TEXTURE_REQUEST_OBSERVER(uint streamingId, uint requestedTopMip, uint residentTopMip)
-// from TerrainHostSampleGrad for every streamed texture it asks a mip of (residentTopMip 31: no image yet).
+// from TerrainHostSampleGrad for every streamed texture it asks a mip of (residentTopMip 31: no image yet), and for every
+// sample the host answers with a stand-in because the texture has no image to read, streamed or not (requestedTopMip 30,
+// residentTopMip 31), so a page baked from a stand-in is noted and generated again once the image lands.
 //
 // A host without streaming samples the descriptor, returns the resident size, TERRAIN_HOST_NOT_STREAMED and does nothing else.
 // The resources its implementation reads are declared by the host: on its own passes, and on the RVT's through
