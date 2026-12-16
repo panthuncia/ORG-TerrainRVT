@@ -17,6 +17,25 @@
     (Terrain.h kSamplingResources: SamplingInterfaceResources(true)).
 
     brversion: 2 since the nodes moved from the host's own registration to this document (their file and functions changed).
+
+    The layer nodes (OP9.4): the pieces a layer blend written as a graph is made of (terrain_land.mtlx, README.md "Terrain as a
+    graph"). Same inputs as above, plus a layer's slot in its region (the record list terrain.layers' slot field) and `skip`
+    (above 0: the layer reads nothing and weighs 0, so a blend whose RVT hit already gives the surface pays only the call):
+
+      ND_terrain_layer            TerrainLayerNode            one layer at the sample (terrain.hlsli TerrainSampleLayer): its paint
+                                                              weight, base colour, world normal, roughness, metallic, height and
+                                                              height scale
+      ND_terrain_layer_occlusion  TerrainLayerOcclusionNode   one layer's paint weight and occlusion (TerrainSampleLayerOcclusion)
+      ND_terrain_rvt              TerrainRvtNode              the RVT's surface where resident (TerrainTrySampleRvtSurface): valid
+                                                              (1 on a hit) and its albedo, normal, roughness, metallic, occlusion;
+                                                              on a miss the empty surface's values
+      ND_terrain_glint            TerrainGlintNode            the dominant glint layer's glint (TerrainSampleDominantGlint): density
+                                                              (0 where no glint layer weighs), micro roughness, filter width and
+                                                              the layer's UV scale
+
+    The record list terrain.layers (world-planar over the set's region grid, a cell per region, a record per layer of the region
+    in slot order): slot, the layer's row (layer), its TERRAIN_LAYER_FLAG_* (flags) and UV scale. The host produces it (its
+    exports TerrainLayers::Records and TerrainLayers::State, the resource set terrain.layers) for its active terrain set.
   -->
   <nodedef name="ND_terrain_surface" node="terrain_surface" nodegroup="pbr" brshape="slab+glint"
            doc="The terrain's layered surface at a world position.">
@@ -56,4 +75,72 @@
   <implementation name="IM_terrain_occlusion_brhlsl" nodedef="ND_terrain_occlusion" target="brhlsl" file="terrain_material_nodes.hlsli"
                   function="TerrainOcclusionNode" brderivative="passthrough:position" brrequires="position, normal, color, gradients"
                   brresources="terrain.sampling" brversion="2" />
+
+  <br_external name="terrain_layers" type="integer" brshape="view" brexport="TerrainLayers::Records" brstate="TerrainLayers::State"
+               braddressing="world-planar" brresources="terrain.layers" brrecord="slot:integer, layer:integer, flags:integer, uv_scale:float"
+               brversion="1">
+    <input name="name" type="string" value="terrain.layers" uniform="true" />
+  </br_external>
+
+  <nodedef name="ND_terrain_layer" node="terrain_layer" nodegroup="pbr"
+           doc="One terrain layer at a world position: its paint weight and material.">
+    <input name="position" type="vector3" defaultgeomprop="Pworld" />
+    <input name="normal" type="vector3" defaultgeomprop="Nworld" />
+    <input name="terrain_set" type="integer" value="0" />
+    <input name="sample_flags" type="integer" value="0" />
+    <input name="slot" type="integer" value="0" />
+    <input name="skip" type="float" value="0.0" />
+    <output name="weight" type="float" />
+    <output name="base_color" type="color3" />
+    <output name="normal_out" type="vector3" />
+    <output name="roughness" type="float" />
+    <output name="metallic" type="float" />
+    <output name="height" type="float" />
+    <output name="height_scale" type="float" />
+  </nodedef>
+  <implementation name="IM_terrain_layer_brhlsl" nodedef="ND_terrain_layer" target="brhlsl" file="terrain_material_nodes.hlsli"
+                  function="TerrainLayerNode" brderivative="passthrough:position" brrequires="position, normal, gradients"
+                  brresources="terrain.sampling" brversion="1" />
+
+  <nodedef name="ND_terrain_layer_occlusion" node="terrain_layer_occlusion" nodegroup="procedural"
+           doc="One terrain layer's paint weight and ambient occlusion at a world position.">
+    <input name="position" type="vector3" defaultgeomprop="Pworld" />
+    <input name="normal" type="vector3" defaultgeomprop="Nworld" />
+    <input name="terrain_set" type="integer" value="0" />
+    <input name="sample_flags" type="integer" value="0" />
+    <input name="slot" type="integer" value="0" />
+    <input name="skip" type="float" value="0.0" />
+    <output name="weight" type="float" />
+    <output name="occlusion" type="float" />
+  </nodedef>
+  <implementation name="IM_terrain_layer_occlusion_brhlsl" nodedef="ND_terrain_layer_occlusion" target="brhlsl"
+                  file="terrain_material_nodes.hlsli" function="TerrainLayerOcclusionNode" brderivative="passthrough:position"
+                  brrequires="position, normal, gradients" brresources="terrain.sampling" brversion="1" />
+
+  <nodedef name="ND_terrain_rvt" node="terrain_rvt" nodegroup="pbr"
+           doc="The terrain RVT's surface at a world position where resident.">
+    <input name="position" type="vector3" defaultgeomprop="Pworld" />
+    <input name="normal" type="vector3" defaultgeomprop="Nworld" />
+    <input name="terrain_set" type="integer" value="0" />
+    <input name="sample_flags" type="integer" value="0" />
+    <output name="valid" type="float" />
+    <output name="albedo" type="color3" />
+    <output name="normal_out" type="vector3" />
+    <output name="roughness" type="float" />
+    <output name="metallic" type="float" />
+    <output name="occlusion" type="float" />
+  </nodedef>
+  <implementation name="IM_terrain_rvt_brhlsl" nodedef="ND_terrain_rvt" target="brhlsl" file="terrain_material_nodes.hlsli"
+                  function="TerrainRvtNode" brderivative="passthrough:position" brrequires="position, normal, gradients"
+                  brresources="terrain.sampling" brversion="1" />
+
+  <nodedef name="ND_terrain_glint" node="terrain_glint" nodegroup="procedural"
+           doc="The dominant glint layer's glint at a world position: density (0: none), micro roughness, filter width, UV scale.">
+    <input name="position" type="vector3" defaultgeomprop="Pworld" />
+    <input name="terrain_set" type="integer" value="0" />
+    <output name="out" type="vector4" />
+  </nodedef>
+  <implementation name="IM_terrain_glint_brhlsl" nodedef="ND_terrain_glint" target="brhlsl" file="terrain_material_nodes.hlsli"
+                  function="TerrainGlintNode" brderivative="passthrough:position" brrequires="position, gradients"
+                  brresources="terrain.sampling" brversion="1" />
 </materialx>

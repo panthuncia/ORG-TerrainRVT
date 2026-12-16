@@ -1,0 +1,189 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <!--
+    The terrain's layer blend as a graph library (README.md, "Terrain as a graph"): the bodies a host's documents fold over the
+    record list terrain.layers (terrain_providers.mtlx) to blend the layers of the region under a sample. Data a host loads
+    beside terrain_providers.mtlx, whose nodes it uses; the module links no materials library. terrain_material.mtlx's
+    M_terrain_land is the blend as the terrain's material; a host's own documents (BasicRenderer's terrain examples) build other
+    blends from the same pieces.
+
+      ND_terrain_land_layer      a parameter fold's body: one layer as one slab (its base colour times the vertex colour, as
+                                 metallic-roughness with the dielectric's F0 at 0.04; its normal, roughness; the glint argument's
+                                 glint at glint_texcoord), weighted by its paint weight times exp(sharpness * height): sharpness 0
+                                 blends by paint weight alone, as the module's own evaluation does; above 0 the higher layer
+                                 wins where weights are close (Materials_Layered_Study.md C4). The weight is scaled by 1e4, so
+                                 the fold's weights sum above 1 wherever a layer weighs and the fold normalises by their sum
+                                 (the default fills only where no layer weighs: a skipped sample, no region).
+      ND_terrain_land_occlusion  a sum fold's body: (weight * occlusion, weight) of one layer; occlusion is x / y.
+      ND_terrain_glint_texcoord  the glint lattice's coordinate for a glint (terrain_glint): terrain XY times its UV scale, in
+                                 MaterialX texture space (v flipped), as the module's TerrainSetSurfaceGlint has it.
+
+    A body's arguments are the same for every layer: the world position, the shading normal, the vertex colour, the terrain set,
+    the sample flags (TERRAIN_SAMPLE_*), skip (above 0: no layer is read, as where the RVT hit), sharpness and the glint.
+  -->
+
+  <nodedef name="ND_terrain_land_layer" node="terrain_land_layer" nodegroup="pbr"
+           doc="Fold body: one terrain layer of terrain.layers as a slab, weighted by paint weight and height.">
+    <input name="index" type="integer" value="0" />
+    <input name="default" type="brsurface" value="" doc="The fold's default (not read by the body)." />
+    <input name="position" type="vector3" value="0.0, 0.0, 0.0" />
+    <input name="normal" type="vector3" value="0.0, 1.0, 0.0" />
+    <input name="color" type="color3" value="1.0, 1.0, 1.0" />
+    <input name="terrain_set" type="integer" value="0" />
+    <input name="sample_flags" type="integer" value="0" />
+    <input name="skip" type="float" value="0.0" />
+    <input name="sharpness" type="float" value="0.0" />
+    <input name="glint" type="vector4" value="0.0, 0.02, 1.0, 1.0" />
+    <input name="glint_texcoord" type="vector2" value="0.0, 0.0" />
+    <output name="out" type="brsurface" />
+    <output name="weight" type="float" />
+  </nodedef>
+  <nodegraph name="NG_terrain_land_layer" nodedef="ND_terrain_land_layer">
+    <br_list_get name="slot" type="integer">
+      <input name="name" type="string" value="terrain.layers" />
+      <input name="field" type="string" value="slot" />
+      <input name="index" type="integer" interfacename="index" />
+      <input name="default" type="integer" value="-1" />
+    </br_list_get>
+    <terrain_layer name="layer" type="multioutput">
+      <input name="position" type="vector3" interfacename="position" />
+      <input name="normal" type="vector3" interfacename="normal" />
+      <input name="terrain_set" type="integer" interfacename="terrain_set" />
+      <input name="sample_flags" type="integer" interfacename="sample_flags" />
+      <input name="slot" type="integer" nodename="slot" />
+      <input name="skip" type="float" interfacename="skip" />
+    </terrain_layer>
+    <multiply name="lift" type="float">
+      <input name="in1" type="float" nodename="layer" output="height" />
+      <input name="in2" type="float" interfacename="sharpness" />
+    </multiply>
+    <exp name="boost" type="float">
+      <input name="in" type="float" nodename="lift" />
+    </exp>
+    <multiply name="height_weight" type="float">
+      <input name="in1" type="float" nodename="layer" output="weight" />
+      <input name="in2" type="float" nodename="boost" />
+    </multiply>
+    <multiply name="fold_weight" type="float">
+      <input name="in1" type="float" nodename="height_weight" />
+      <input name="in2" type="float" value="10000.0" />
+    </multiply>
+    <multiply name="albedo" type="color3">
+      <input name="in1" type="color3" nodename="layer" output="base_color" />
+      <input name="in2" type="color3" interfacename="color" />
+    </multiply>
+    <subtract name="dielectric" type="float">
+      <input name="in1" type="float" value="1.0" />
+      <input name="in2" type="float" nodename="layer" output="metallic" />
+    </subtract>
+    <multiply name="diffuse" type="color3">
+      <input name="in1" type="color3" nodename="albedo" />
+      <input name="in2" type="float" nodename="dielectric" />
+    </multiply>
+    <mix name="f0" type="color3">
+      <input name="bg" type="color3" value="0.04, 0.04, 0.04" />
+      <input name="fg" type="color3" nodename="albedo" />
+      <input name="mix" type="float" nodename="layer" output="metallic" />
+    </mix>
+    <extract name="glint_density" type="float">
+      <input name="in" type="vector4" interfacename="glint" />
+      <input name="index" type="integer" value="0" />
+    </extract>
+    <extract name="glint_micro" type="float">
+      <input name="in" type="vector4" interfacename="glint" />
+      <input name="index" type="integer" value="1" />
+    </extract>
+    <extract name="glint_filter" type="float">
+      <input name="in" type="vector4" interfacename="glint" />
+      <input name="index" type="integer" value="2" />
+    </extract>
+    <br_slab name="slab" type="brsurface">
+      <input name="diffuse_albedo" type="color3" nodename="diffuse" />
+      <input name="f0" type="color3" nodename="f0" />
+      <input name="roughness" type="float" nodename="layer" output="roughness" />
+      <input name="normal" type="vector3" nodename="layer" output="normal_out" />
+      <input name="glint" type="boolean" value="true" />
+      <input name="glint_density" type="float" nodename="glint_density" />
+      <input name="glint_micro_roughness" type="float" nodename="glint_micro" />
+      <input name="glint_filter_width" type="float" nodename="glint_filter" />
+      <input name="glint_texcoord" type="vector2" interfacename="glint_texcoord" />
+    </br_slab>
+    <output name="out" type="brsurface" nodename="slab" />
+    <output name="weight" type="float" nodename="fold_weight" />
+  </nodegraph>
+
+  <nodedef name="ND_terrain_land_occlusion" node="terrain_land_occlusion" nodegroup="procedural"
+           doc="Fold body: one terrain layer's (weight * occlusion, weight).">
+    <input name="index" type="integer" value="0" />
+    <input name="position" type="vector3" value="0.0, 0.0, 0.0" />
+    <input name="normal" type="vector3" value="0.0, 1.0, 0.0" />
+    <input name="terrain_set" type="integer" value="0" />
+    <input name="sample_flags" type="integer" value="0" />
+    <input name="skip" type="float" value="0.0" />
+    <output name="out" type="vector2" />
+  </nodedef>
+  <nodegraph name="NG_terrain_land_occlusion" nodedef="ND_terrain_land_occlusion">
+    <br_list_get name="slot" type="integer">
+      <input name="name" type="string" value="terrain.layers" />
+      <input name="field" type="string" value="slot" />
+      <input name="index" type="integer" interfacename="index" />
+      <input name="default" type="integer" value="-1" />
+    </br_list_get>
+    <terrain_layer_occlusion name="layer" type="multioutput">
+      <input name="position" type="vector3" interfacename="position" />
+      <input name="normal" type="vector3" interfacename="normal" />
+      <input name="terrain_set" type="integer" interfacename="terrain_set" />
+      <input name="sample_flags" type="integer" interfacename="sample_flags" />
+      <input name="slot" type="integer" nodename="slot" />
+      <input name="skip" type="float" interfacename="skip" />
+    </terrain_layer_occlusion>
+    <multiply name="weighted" type="float">
+      <input name="in1" type="float" nodename="layer" output="weight" />
+      <input name="in2" type="float" nodename="layer" output="occlusion" />
+    </multiply>
+    <combine2 name="pair" type="vector2">
+      <input name="in1" type="float" nodename="weighted" />
+      <input name="in2" type="float" nodename="layer" output="weight" />
+    </combine2>
+    <output name="out" type="vector2" nodename="pair" />
+  </nodegraph>
+
+  <nodedef name="ND_terrain_glint_texcoord" node="terrain_glint_texcoord" nodegroup="texture2d"
+           doc="A terrain glint's lattice coordinate: terrain XY times the glint's UV scale, MaterialX texture space.">
+    <input name="position" type="vector3" value="0.0, 0.0, 0.0" />
+    <input name="glint" type="vector4" value="0.0, 0.02, 1.0, 1.0" />
+    <output name="out" type="vector2" />
+  </nodedef>
+  <nodegraph name="NG_terrain_glint_texcoord" nodedef="ND_terrain_glint_texcoord">
+    <extract name="scale" type="float">
+      <input name="in" type="vector4" interfacename="glint" />
+      <input name="index" type="integer" value="3" />
+    </extract>
+    <extract name="x" type="float">
+      <input name="in" type="vector3" interfacename="position" />
+      <input name="index" type="integer" value="0" />
+    </extract>
+    <extract name="z" type="float">
+      <input name="in" type="vector3" interfacename="position" />
+      <input name="index" type="integer" value="2" />
+    </extract>
+    <!-- Terrain XY is (x, -z); MaterialX's v is 1 - D3D's: (x s, 1 + z s). -->
+    <multiply name="u" type="float">
+      <input name="in1" type="float" nodename="x" />
+      <input name="in2" type="float" nodename="scale" />
+    </multiply>
+    <multiply name="zs" type="float">
+      <input name="in1" type="float" nodename="z" />
+      <input name="in2" type="float" nodename="scale" />
+    </multiply>
+    <add name="v" type="float">
+      <input name="in1" type="float" nodename="zs" />
+      <input name="in2" type="float" value="1.0" />
+    </add>
+    <combine2 name="uv" type="vector2">
+      <input name="in1" type="float" nodename="u" />
+      <input name="in2" type="float" nodename="v" />
+    </combine2>
+    <output name="out" type="vector2" nodename="uv" />
+  </nodegraph>
+</materialx>

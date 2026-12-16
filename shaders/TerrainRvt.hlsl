@@ -2,6 +2,13 @@
 // height resident cache and the feedback clear. Generation evaluates the terrain material directly (TERRAIN_RVT_GENERATION).
 #define TERRAIN_RVT_GENERATION 1
 #include "TerrainShaders/include/terrain.hlsli"
+// A host bake (Options::rvtBake, README.md "Host bake"): the host's file defines
+//   bool TerrainHostBakeSurface(uint terrainSet, float3 positionWS, float3 dpdxWS, float3 dpdyWS, inout TerrainSurface s)
+// which fills albedo, normalWS, roughness, metallic, ambientOcclusion, rvtHeightScale and geometricHeightDebug (the height page)
+// and returns true, or returns false for the module's own evaluation.
+#if defined(TERRAIN_RVT_HOST_BAKE)
+#include "TerrainHost/terrain_rvt_bake.hlsli"
+#endif
 
 struct DispatchIndirectArgs
 {
@@ -927,7 +934,12 @@ void TerrainRvtGeneratePagesCS(uint3 tid : SV_DispatchThreadID)
     const bool generateHeight = (generation.contentMask & TERRAIN_RVT_CONTENT_HEIGHT) != 0u;
     const bool generateMaterial = (generation.contentMask & TERRAIN_RVT_CONTENT_MATERIAL) != 0u;
     TerrainSurface inputs = (TerrainSurface)0;
+#if defined(TERRAIN_RVT_HOST_BAKE)
+    // A host bake (Options::rvtBake): the host's surface where it gives one, else the module's own evaluation.
+    if (generateMaterial && !TerrainHostBakeSurface(terrainSetIndex, positionWS, dpdxWS, dpdyWS, inputs))
+#else
     if (generateMaterial)
+#endif
     {
         TerrainEvaluateSurface(
             TERRAIN_SAMPLE_GEOMETRIC_DISPLACEMENT,

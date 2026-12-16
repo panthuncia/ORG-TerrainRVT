@@ -146,6 +146,15 @@ struct Shared {
     org::modules::ModulePipeline Declare(const wchar_t* file, const wchar_t* entry, std::string name) const {
         return pipelines->DeclarePipeline(org::modules::ComputePipeline(std::wstring(L"TerrainShaders/") + file, entry, std::move(name), defines));
     }
+    // The bake's pipeline: with a host bake, its define and the host's.
+    org::modules::ModulePipeline DeclareBake(const wchar_t* file, const wchar_t* entry, std::string name) const {
+        if (!options.rvtBake.enabled) return Declare(file, entry, std::move(name));
+        std::vector<org::modules::PipelineShaderDefine> bakeDefines = defines;
+        bakeDefines.push_back({ L"TERRAIN_RVT_HOST_BAKE", L"1" });
+        bakeDefines.insert(bakeDefines.end(), options.rvtBake.defines.begin(), options.rvtBake.defines.end());
+        return pipelines->DeclarePipeline(
+            org::modules::ComputePipeline(std::wstring(L"TerrainShaders/") + file, entry, std::move(name), std::move(bakeDefines)));
+    }
     void DeclareTextures(org::PassBuilder& builder) const {
         if (options.declareTextures) options.declareTextures(builder);
     }
@@ -409,7 +418,7 @@ struct IndirectBindings {
     org::modules::ModuleCommandSignature signature;
 };
 
-// The bake: one thread per texel of each queued page, through the material's direct evaluation. Compressed, the material
+// The bake: one thread per texel of each queued page, through the material's direct evaluation or the host's (Options::rvtBake). Compressed, the material
 // tiles go to the scratch and EncodePagesPass writes the atlases.
 class GeneratePagesPass final : public org::TypedRenderGraphPass<GeneratePagesPass, org::EmptyPassFrameData, IndirectBindings> {
 public:
@@ -425,7 +434,8 @@ public:
         const auto arguments = b.IndirectArguments(res::RvtGenerateDispatchArgs);
         b.ConstantBuffer(res::Frame);
         m_shared->DeclareTextures(b);
-        m_pipeline = m_shared->Declare(L"TerrainRvt.hlsl", L"TerrainRvtGeneratePagesCS", "TerrainRvt.GeneratePages.PSO");
+        if (m_shared->options.rvtBake.enabled && m_shared->options.rvtBake.declare) m_shared->options.rvtBake.declare(b);
+        m_pipeline = m_shared->DeclareBake(L"TerrainRvt.hlsl", L"TerrainRvtGeneratePagesCS", "TerrainRvt.GeneratePages.PSO");
         return { m_pipeline, arguments, m_shared->pipelines->DeclareCommandSignature(org::modules::RawDispatchCommandSignature()) };
     }
     void Revision(std::vector<uint64_t>& out) const { org::modules::AppendPipelineRevision(out, m_pipeline); }

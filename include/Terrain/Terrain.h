@@ -46,6 +46,20 @@ inline constexpr std::string_view kProviderLibrary = "terrain_providers.mtlx";
 // The name the document gives what those nodes read: SamplingInterfaceResources(true), which a host declares on the passes that
 // run them.
 inline constexpr std::string_view kSamplingResources = "terrain.sampling";
+// The terrain as a graph (README.md, "Terrain as a graph"), staged at the shader root beside kProviderLibrary: the layer blend's
+// library (fold bodies over the record list kLayerList, which the provider library declares) and the material document with the
+// terrain's two forms, kCustomNodeMaterial and kLandMaterial, whose constant nodes kMaterialConstants a host sets per row.
+inline constexpr std::string_view kLandLibrary = "terrain_land.mtlx";
+inline constexpr std::string_view kMaterialDocument = "terrain_material.mtlx";
+inline constexpr std::string_view kCustomNodeMaterial = "M_terrain";
+inline constexpr std::string_view kLandMaterial = "M_terrain_land";
+inline constexpr std::string_view kMaterialConstants[] = { "terrain_set", "sample_flags", "displacement_min", "displacement_max", "land_sharpness" };
+// The record list the land library folds over: a cell per region of the active set, a record per layer of the region in slot
+// order. Its fields (slot, layer, flags, uv_scale) and its exports, which the host produces, are the provider library's.
+inline constexpr std::string_view kLayerList = "terrain.layers";
+inline constexpr std::string_view kLayerListResources = "terrain.layers";
+inline constexpr std::string_view kLayerListRecordsExport = "TerrainLayers::Records";
+inline constexpr std::string_view kLayerListStateExport = "TerrainLayers::State";
 
 // The names the module's shaders read by (ResourceDescriptorIndex(Terrain::Sets)). A host registers its scan prefix
 // ("Terrain::") with its descriptor-index patching.
@@ -192,6 +206,15 @@ struct Options {
     // What the host's terrain.textures implementation reads, declared on the RVT's passes that call it (the stale-page
     // refresh and the bake).
     std::function<void(org::PassBuilder&)> declareTextures;
+    // A host bake (README.md, "Host bake"): the bake's pipeline compiles with TERRAIN_RVT_HOST_BAKE and these defines, and includes
+    // the host's TerrainHost/terrain_rvt_bake.hlsli, whose TerrainHostBakeSurface gives each texel's surface (the host's own
+    // material, say). declare declares what that file reads on the bake pass. Off: the module's evaluation.
+    struct HostBake {
+        bool enabled = false;
+        std::vector<org::modules::PipelineShaderDefine> defines;
+        std::function<void(org::PassBuilder&)> declare;
+    };
+    HostBake rvtBake;
 };
 
 // The frame's upload and, with Options::rvt, the RVT's passes: frame reset, request resolve and stale-page refresh, the bake's

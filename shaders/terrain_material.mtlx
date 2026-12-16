@@ -1,0 +1,188 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <!--
+    The terrain's material, in two forms (README.md, "Terrain as a graph"). A host loads this document over the libraries
+    terrain_providers.mtlx and terrain_land.mtlx and binds one of the materials to its terrain rows; the module links no
+    materials library.
+
+      M_terrain       the custom-node form: the layer blend is the module's own evaluation (TerrainEvaluateSurface, the RVT where
+                      resident) behind the surface, occlusion and height nodes.
+      M_terrain_land  the graph form: the layers of the region under the sample folded over terrain.layers (terrain_land.mtlx),
+                      the RVT's surface where resident (terrain_rvt) as the fold's default, the layers skipped there; occlusion
+                      from a sum fold; the dominant glint layer's glint (terrain_glint) on every layer's slab. A host baking the
+                      RVT from this material (the module's host bake, Options::rvtBake) gives RVT hits the same surface.
+
+    Both share the instance values a host sets per terrain row, as constant nodes by name: terrain_set, sample_flags
+    (TERRAIN_SAMPLE_*), displacement_min and displacement_max (the range the height, saturated, displaces over; 0 and 0 for a row
+    that does not displace). M_terrain_land also has land_sharpness (ND_terrain_land_layer's sharpness: 0, the paint weights
+    alone). Their height (terrain_height) is blend.height and the displacement's source in both.
+  -->
+
+  <position name="terrain_position" type="vector3">
+    <input name="space" type="string" value="world" />
+  </position>
+  <normal name="terrain_normal" type="vector3">
+    <input name="space" type="string" value="world" />
+  </normal>
+  <geompropvalue name="vertex_color" type="color3">
+    <input name="geomprop" type="string" value="color0" uniform="true" />
+    <input name="default" type="color3" value="1.0, 1.0, 1.0" />
+  </geompropvalue>
+  <constant name="terrain_set" type="integer">
+    <input name="value" type="integer" value="0" />
+  </constant>
+  <constant name="sample_flags" type="integer">
+    <input name="value" type="integer" value="0" />
+  </constant>
+  <constant name="displacement_min" type="float">
+    <input name="value" type="float" value="0.0" />
+  </constant>
+  <constant name="displacement_max" type="float">
+    <input name="value" type="float" value="0.0" />
+  </constant>
+  <constant name="land_sharpness" type="float">
+    <input name="value" type="float" value="0.0" />
+  </constant>
+
+  <!-- Shared: the height, blend.height and the displacement over the row's range. -->
+  <terrain_height name="height" type="float">
+    <input name="position" type="vector3" nodename="terrain_position" />
+    <input name="normal" type="vector3" nodename="terrain_normal" />
+    <input name="color" type="color3" nodename="vertex_color" />
+    <input name="terrain_set" type="integer" nodename="terrain_set" />
+    <input name="sample_flags" type="integer" nodename="sample_flags" />
+  </terrain_height>
+  <clamp name="height_saturated" type="float">
+    <input name="in" type="float" nodename="height" />
+  </clamp>
+  <mix name="displacement" type="float">
+    <input name="bg" type="float" nodename="displacement_min" />
+    <input name="fg" type="float" nodename="displacement_max" />
+    <input name="mix" type="float" nodename="height_saturated" />
+  </mix>
+
+  <!-- M_terrain: the custom-node form. -->
+  <terrain_surface name="surface" type="brsurface">
+    <input name="position" type="vector3" nodename="terrain_position" />
+    <input name="normal" type="vector3" nodename="terrain_normal" />
+    <input name="color" type="color3" nodename="vertex_color" />
+    <input name="terrain_set" type="integer" nodename="terrain_set" />
+    <input name="sample_flags" type="integer" nodename="sample_flags" />
+  </terrain_surface>
+  <terrain_occlusion name="occlusion" type="float">
+    <input name="position" type="vector3" nodename="terrain_position" />
+    <input name="normal" type="vector3" nodename="terrain_normal" />
+    <input name="color" type="color3" nodename="vertex_color" />
+    <input name="terrain_set" type="integer" nodename="terrain_set" />
+    <input name="sample_flags" type="integer" nodename="sample_flags" />
+  </terrain_occlusion>
+  <br_material name="M_terrain" type="material">
+    <input name="surface" type="brsurface" nodename="surface" />
+    <input name="occlusion" type="float" nodename="occlusion" />
+    <input name="displacement" type="float" nodename="displacement" />
+    <input name="blend_height" type="float" nodename="height" />
+  </br_material>
+
+  <!-- M_terrain_land: the graph form. -->
+  <terrain_rvt name="rvt" type="multioutput">
+    <input name="position" type="vector3" nodename="terrain_position" />
+    <input name="normal" type="vector3" nodename="terrain_normal" />
+    <input name="terrain_set" type="integer" nodename="terrain_set" />
+    <input name="sample_flags" type="integer" nodename="sample_flags" />
+  </terrain_rvt>
+  <terrain_glint name="glint" type="vector4">
+    <input name="position" type="vector3" nodename="terrain_position" />
+    <input name="terrain_set" type="integer" nodename="terrain_set" />
+  </terrain_glint>
+  <terrain_glint_texcoord name="glint_texcoord" type="vector2">
+    <input name="position" type="vector3" nodename="terrain_position" />
+    <input name="glint" type="vector4" nodename="glint" />
+  </terrain_glint_texcoord>
+  <extract name="glint_density" type="float">
+    <input name="in" type="vector4" nodename="glint" />
+    <input name="index" type="integer" value="0" />
+  </extract>
+  <extract name="glint_micro" type="float">
+    <input name="in" type="vector4" nodename="glint" />
+    <input name="index" type="integer" value="1" />
+  </extract>
+  <extract name="glint_filter" type="float">
+    <input name="in" type="vector4" nodename="glint" />
+    <input name="index" type="integer" value="2" />
+  </extract>
+  <multiply name="rvt_albedo" type="color3">
+    <input name="in1" type="color3" nodename="rvt" output="albedo" />
+    <input name="in2" type="color3" nodename="vertex_color" />
+  </multiply>
+  <subtract name="rvt_dielectric" type="float">
+    <input name="in1" type="float" value="1.0" />
+    <input name="in2" type="float" nodename="rvt" output="metallic" />
+  </subtract>
+  <multiply name="rvt_diffuse" type="color3">
+    <input name="in1" type="color3" nodename="rvt_albedo" />
+    <input name="in2" type="float" nodename="rvt_dielectric" />
+  </multiply>
+  <mix name="rvt_f0" type="color3">
+    <input name="bg" type="color3" value="0.04, 0.04, 0.04" />
+    <input name="fg" type="color3" nodename="rvt_albedo" />
+    <input name="mix" type="float" nodename="rvt" output="metallic" />
+  </mix>
+  <br_slab name="rvt_surface" type="brsurface">
+    <input name="diffuse_albedo" type="color3" nodename="rvt_diffuse" />
+    <input name="f0" type="color3" nodename="rvt_f0" />
+    <input name="roughness" type="float" nodename="rvt" output="roughness" />
+    <input name="normal" type="vector3" nodename="rvt" output="normal_out" />
+    <input name="glint" type="boolean" value="true" />
+    <input name="glint_density" type="float" nodename="glint_density" />
+    <input name="glint_micro_roughness" type="float" nodename="glint_micro" />
+    <input name="glint_filter_width" type="float" nodename="glint_filter" />
+    <input name="glint_texcoord" type="vector2" nodename="glint_texcoord" />
+  </br_slab>
+  <terrain_land_layer name="land_layers" type="multioutput" brfold="parameter" brlist="terrain.layers" brmax="32">
+    <input name="default" type="brsurface" nodename="rvt_surface" />
+    <input name="position" type="vector3" nodename="terrain_position" />
+    <input name="normal" type="vector3" nodename="terrain_normal" />
+    <input name="color" type="color3" nodename="vertex_color" />
+    <input name="terrain_set" type="integer" nodename="terrain_set" />
+    <input name="sample_flags" type="integer" nodename="sample_flags" />
+    <input name="skip" type="float" nodename="rvt" output="valid" />
+    <input name="sharpness" type="float" nodename="land_sharpness" />
+    <input name="glint" type="vector4" nodename="glint" />
+    <input name="glint_texcoord" type="vector2" nodename="glint_texcoord" />
+  </terrain_land_layer>
+  <terrain_land_occlusion name="land_occlusion_sum" type="vector2" brfold="sum" brlist="terrain.layers" brmax="32">
+    <input name="position" type="vector3" nodename="terrain_position" />
+    <input name="normal" type="vector3" nodename="terrain_normal" />
+    <input name="terrain_set" type="integer" nodename="terrain_set" />
+    <input name="sample_flags" type="integer" nodename="sample_flags" />
+    <input name="skip" type="float" nodename="rvt" output="valid" />
+  </terrain_land_occlusion>
+  <extract name="land_occlusion_weighted" type="float">
+    <input name="in" type="vector2" nodename="land_occlusion_sum" />
+    <input name="index" type="integer" value="0" />
+  </extract>
+  <extract name="land_occlusion_weight" type="float">
+    <input name="in" type="vector2" nodename="land_occlusion_sum" />
+    <input name="index" type="integer" value="1" />
+  </extract>
+  <max name="land_occlusion_divisor" type="float">
+    <input name="in1" type="float" nodename="land_occlusion_weight" />
+    <input name="in2" type="float" value="0.000001" />
+  </max>
+  <divide name="land_occlusion_ratio" type="float">
+    <input name="in1" type="float" nodename="land_occlusion_weighted" />
+    <input name="in2" type="float" nodename="land_occlusion_divisor" />
+  </divide>
+  <ifgreater name="land_occlusion" type="float">
+    <input name="value1" type="float" nodename="land_occlusion_weight" />
+    <input name="value2" type="float" value="0.0001" />
+    <input name="in1" type="float" nodename="land_occlusion_ratio" />
+    <input name="in2" type="float" nodename="rvt" output="occlusion" />
+  </ifgreater>
+  <br_material name="M_terrain_land" type="material">
+    <input name="surface" type="brsurface" nodename="land_layers" output="out" />
+    <input name="occlusion" type="float" nodename="land_occlusion" />
+    <input name="displacement" type="float" nodename="displacement" />
+    <input name="blend_height" type="float" nodename="height" />
+  </br_material>
+</materialx>

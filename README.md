@@ -66,6 +66,46 @@ library with `TerrainHost/` as the root its files resolve under. The host implem
 `TerrainHost/terrain_material_nodes.hlsli`, and declares `SamplingInterfaceResources(true)` on the passes that run them (the
 document's resource set `terrain.sampling`, `kSamplingResources`).
 
+The same document declares the per-layer nodes a graph builds the material from: `ND_terrain_layer` (one layer of a region's
+list at the position: its paint weight, base colour, tangent-space-blended normal, roughness, metallic, height and height scale),
+`ND_terrain_layer_occlusion`, `ND_terrain_rvt` (the resident RVT page at the position, with `valid` 0 on a miss) and
+`ND_terrain_glint` (the dominant layer's glint fields). It also declares the record list `terrain.layers` (`kLayerList`): one
+record per layer of a region (`slot`, `layer`, `flags`, `uv_scale`), addressed world-planar over the regions' grid. The host
+publishes it under the exports `kLayerListRecordsExport` and `kLayerListStateExport` from the rows it already publishes.
+
+## Terrain as a graph
+
+`shaders/terrain_material.mtlx` (`kMaterialDocument`) is the terrain's material as a document, in two forms:
+
+- `M_terrain` (`kCustomNodeMaterial`): the surface, height and occlusion nodes above. The module's own evaluation, unchanged.
+- `M_terrain_land` (`kLandMaterial`): the layers folded over `terrain.layers` by `shaders/terrain_land.mtlx` (`kLandLibrary`).
+  `ND_terrain_land_layer` is a parameter fold's body: it reads a layer through `ND_terrain_layer`, weighs it by its paint weight
+  times `exp(height * land_sharpness)`, and makes one slab of it. The fold's default is the RVT's surface, which fills the
+  weight the layers leave; where the RVT page is resident the layers are skipped and weigh 0. A second fold sums the layers'
+  occlusion. `land_sharpness` (default 0) sharpens the transitions by height.
+
+Both forms take the same constants (`kMaterialConstants`: `terrain_set`, `sample_flags`, `displacement_min`, `displacement_max`,
+`land_sharpness`) and give the same displacement and blend height. They differ where the folded form cannot do what the
+custom node does:
+- Normals: the fold merges the layers' slabs, so their normals are merged by the material fit (pairwise, in world space) rather
+  than blended in the layers' derivative space. Where layers cross, the normals differ by a few degrees, and the RVT baked from
+  the folded form carries the same.
+- Per-pixel adjustments a host makes to the surface (a normal spread, a displacement's normal blend) apply to each layer and to
+  the RVT's surface before the merge, not to the blend, so the result is close, not equal.
+- Debug views are the custom node's only, and the folded form's glint footprint comes from the world position's gradients.
+- Cost: the folded form reads the region's layers once per layer node (no shared context between nodes), and its fold runs
+  even where the RVT page is resident (the layers weigh 0 there).
+
+The module ships the documents and loads neither: it links no MaterialX and no materials library. A host that compiles
+MaterialX documents loads `kMaterialDocument` over its libraries and the module's (`kProviderLibrary`, `kLandLibrary`), sets
+the constants, and picks a form.
+
+**Host bake.** With `Options::rvtBake` enabled, the RVT bake (`TerrainRvtGenerateMaterialPagesPass`) compiles with
+`TERRAIN_RVT_HOST_BAKE` and the bake's defines, and fills each texel by calling the host's
+`TerrainHostBakeSurface(set, position, dpdx, dpdy, inout TerrainSurface)` from `TerrainHost/terrain_rvt_bake.hlsli` instead of
+evaluating the layers itself. It returns false where the host has nothing, and the texel is left empty. `rvtBake.declare` adds
+what the host's bake reads to the pass. A host uses it to bake the RVT from the same graph its materials evaluate.
+
 ## The RVT
 
 The passes run in this order at the insert point:
@@ -108,7 +148,8 @@ module registers as its shader root, the `TerrainShaders/` include prefix (`terr
 of the texture interface. The staged layout:
 
 - `<dir>/` holds the kernels: `TerrainRvt.hlsl` (reset, resolve, refresh, dispatch arguments, bake, finalize, height cache,
-  clear) and `TerrainRvtEncode.hlsl`, and `terrain_providers.mtlx`, the surface nodes' declarations.
+  clear) and `TerrainRvtEncode.hlsl`, and the documents: `terrain_providers.mtlx` (the nodes' and the record list's
+  declarations), `terrain_land.mtlx` (the fold's bodies) and `terrain_material.mtlx` (the material in both forms).
 - `<dir>/include/` holds `terrain.hlsli` (what a host includes) and the material, parallax, RVT, encoder and texture-interface
   includes. It also holds `TerrainGpuTypes.h`.
 
@@ -116,7 +157,7 @@ Pipeline state names are `TerrainRvt.<Kernel>.PSO`. `terrain::ShaderDefines` giv
 (`TERRAIN_RVT_COMPRESSED`, `TERRAIN_RVT_TELEMETRY`). A host forwards them into its own kernels that sample the terrain.
 
 `TerrainModuleBoundaryAudit` (ctest) fails if any file here includes a header other than the module's own, the module ABI
-(`ORGModuleServices/`) and the host texture interface, or names a host resource.
+(`ORGModuleServices/`) and the host's interfaces (`TerrainHost/terrain_*`: textures, and the bake), or names a host resource.
 
 ## Building
 

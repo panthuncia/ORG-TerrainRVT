@@ -1629,9 +1629,496 @@ float3x3 TerrainBasis(float3 normalWS)
     return float3x3(tangentWS, bitangentWS, normalWS);
 }
 
+#if !defined(TERRAIN_RVT_GENERATION)
+// The RVT's part of TerrainEvaluateSurface: on a hit, the surface from the RVT's pages (with the dominant glint layer's glint) and
+// true; on a miss, the miss's debug state and false. skipDirect is true where the direct evaluation must not follow (a hit, or a
+// miss while the direct fallback is compiled out).
+bool TerrainTrySampleRvtSurface(
+    uint sampleFlags,
+    uint terrainSetIndex,
+    in float3 positionWS,
+    in float3 dpdxWS,
+    in float3 dpdyWS,
+    in float3 normalWSBase,
+    in float3 vertexColor,
+    inout TerrainSurface surface,
+    out bool skipDirect)
+{
+    ConstantBuffer<TerrainFrameConstants> terrainFrame = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Frame)];
+    TerrainRvtMaterialSample rvtSample;
+    bool rvtParallaxApplied = false;
+    const float3 rvtSamplePositionWS = TerrainRvtParallaxPosition(
+        sampleFlags,
+        terrainSetIndex,
+        positionWS,
+        dpdxWS,
+        dpdyWS,
+        normalWSBase,
+        rvtParallaxApplied);
+    if (TerrainRvtTrySampleMaterial(terrainSetIndex, rvtSamplePositionWS, dpdxWS, dpdyWS, normalWSBase, rvtSample))
+    {
+        surface.albedo = rvtSample.albedo * vertexColor;
+        surface.normalWS = rvtSample.normalWS;
+        surface.metallic = rvtSample.metallic;
+        surface.roughness = rvtSample.roughness;
+        surface.ambientOcclusion = rvtSample.ambientOcclusion;
+        surface.opacity = 1.0f;
+        surface.emissive = 0.0f.xxx;
+#if !defined(TERRAIN_SECONDARY_HITS)
+        TerrainGlintSample rvtGlint = TerrainSampleDominantGlint(terrainSetIndex, rvtSamplePositionWS);
+        TerrainSetSurfaceGlint(surface, rvtGlint, rvtSamplePositionWS, dpdxWS, dpdyWS);
+#endif
+        surface.rvtDebugFlags = 0x3u;
+        surface.rvtRequestedMip = rvtSample.requestedMip;
+        surface.rvtResidentMip = rvtSample.residentMip;
+        surface.rvtPageTableIndex = rvtSample.residentPageTableIndex;
+        surface.rvtPhysicalPageIndex = rvtSample.physicalPageIndex;
+        surface.rvtAtlasPoolIndex = rvtSample.atlasPoolIndex;
+        surface.rvtOwnerPageTableIndex = rvtSample.ownerPageTableIndex;
+        surface.rvtFallbackReason = rvtSample.fallbackReason;
+        surface.rvtPageCoord = rvtSample.pageCoord;
+        surface.rvtPageUv = rvtSample.pageUv;
+        surface.rvtAtlasUv = rvtSample.atlasUv;
+        surface.rvtPhysicalTileUv = rvtSample.physicalTileUv;
+        surface.rvtSampleAlbedo = rvtSample.albedo;
+        surface.rvtSampleAlbedoPoint = rvtSample.albedoPoint;
+        surface.rvtSampleNormal = rvtSample.normalTS;
+        surface.rvtSampleMaterial = float3(rvtSample.roughness, rvtSample.metallic, rvtSample.ambientOcclusion);
+        surface.rvtHeightScale = rvtSample.heightScale;
+        surface.rvtLocal = rvtSample.local;
+        surface.rvtTerrainClipCount = rvtSample.terrainClipCount;
+        if (terrainFrame.debugGeometricHeight != 0u)
+        {
+            surface.geometricHeightDebug = saturate(
+                TerrainSampleGeometricHeightRvtOnlyOrDirectFallback(
+                    terrainSetIndex,
+                    rvtSamplePositionWS,
+                    dpdxWS,
+                    dpdyWS));
+        }
+        surface.parallaxApplied = rvtParallaxApplied ? 1u : surface.parallaxApplied;
+        skipDirect = true;
+        return true;
+    }
+    if (terrainFrame.rvtEnabled != 0u)
+    {
+        surface.rvtDebugFlags = 0x1u;
+    }
+    surface.rvtFallbackReason = rvtSample.fallbackReason;
+    surface.rvtRequestedMip = rvtSample.requestedMip;
+    surface.rvtResidentMip = rvtSample.residentMip;
+    surface.rvtPageTableIndex = rvtSample.residentPageTableIndex;
+    surface.rvtPhysicalPageIndex = rvtSample.physicalPageIndex;
+    surface.rvtAtlasPoolIndex = rvtSample.atlasPoolIndex;
+    surface.rvtOwnerPageTableIndex = rvtSample.ownerPageTableIndex;
+    surface.rvtPageCoord = rvtSample.pageCoord;
+    surface.rvtPageUv = rvtSample.pageUv;
+    surface.rvtAtlasUv = rvtSample.atlasUv;
+    surface.rvtPhysicalTileUv = rvtSample.physicalTileUv;
+    surface.rvtSampleAlbedo = rvtSample.albedo;
+    surface.rvtSampleAlbedoPoint = rvtSample.albedoPoint;
+    surface.rvtSampleNormal = rvtSample.normalTS;
+    surface.rvtSampleMaterial = float3(rvtSample.roughness, rvtSample.metallic, rvtSample.ambientOcclusion);
+    surface.rvtHeightScale = rvtSample.heightScale;
+    surface.rvtLocal = rvtSample.local;
+    surface.rvtTerrainClipCount = rvtSample.terrainClipCount;
+#if TERRAIN_RVT_ENABLE_DIRECT_FALLBACK
+    skipDirect = false;
+#else
+    skipDirect = true;
+#endif
+    return false;
+}
+#endif
+
+// What the direct evaluation of one sample shares between its layers: the set, the region under the sample, the terrain
+// coordinate and its gradients, and the frame's switches (TerrainBuildLayerContext).
+struct TerrainLayerContext
+{
+    TerrainSetInfo terrain;
+    TerrainRegionInfo region;
+    float2 terrainXY;
+    float2 regionLocal;
+    float2 terrainXYDdx;
+    float2 terrainXYDdy;
+    float3x3 basis;
+    float3 viewDir;
+    float parallaxFade;
+    bool parallax;
+    uint parallaxMaxSteps;
+    float parallaxHeightScale;
+    bool stochasticDiffuse;
+    bool stochasticNormal;
+    bool stochasticHeight;
+    bool gaussian;
+    bool derivativeNormals;
+    float blendCurve;
+};
+
+// One layer of the region at the sample (TerrainSampleLayer): its interpolated paint weight and its material, unblended. normalTS
+// is in the terrain basis (TerrainLayerContext::basis).
+struct TerrainLayerSample
+{
+    float weight;
+    uint flags;
+    float3 baseColor;
+    float3 normalTS;
+    float roughness;
+    float metallic;
+    float ambientOcclusion;
+    bool hasHeight;
+    float height;
+    float heightScale;
+    float glintDensity;
+    float glintMicroRoughness;
+    float glintFilterWidth;
+    float uvScale;
+    bool parallaxApplied;
+};
+
+// The sample's layer context: false where the set or the region under positionWS has no layers (the evaluation leaves the
+// surface as it is). sampleFlags: TERRAIN_SAMPLE_* (terrain.hlsli).
+bool TerrainBuildLayerContext(
+    uint sampleFlags,
+    uint terrainSetIndex,
+    in float3 positionWS,
+    in float3 dpdxWS,
+    in float3 dpdyWS,
+    in float3 normalWSBase,
+    out TerrainLayerContext ctx)
+{
+    ctx = (TerrainLayerContext)0;
+    ConstantBuffer<TerrainFrameConstants> terrainFrame = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Frame)];
+    StructuredBuffer<TerrainSetInfo> terrainSets = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Sets)];
+    StructuredBuffer<TerrainRegionInfo> terrainRegions = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Regions)];
+
+    TerrainSetInfo terrain = terrainSets[terrainSetIndex];
+    bool terrainStochasticSamplingEnabled = terrainFrame.stochasticSampling != 0u;
+    bool terrainStochasticDiffuseEnabled = terrainStochasticSamplingEnabled && terrainFrame.stochasticDiffuse != 0u;
+    bool terrainStochasticNormalEnabled = terrainStochasticSamplingEnabled && terrainFrame.stochasticNormal != 0u;
+    bool terrainStochasticHeightEnabled = terrainStochasticDiffuseEnabled;
+    bool terrainGaussianStochasticEnabled = terrainStochasticSamplingEnabled &&
+        terrainFrame.gaussianStochastic != 0u;
+    bool terrainStochasticDerivativeNormalsEnabled = terrainStochasticNormalEnabled &&
+        terrainFrame.stochasticDerivativeNormals != 0u;
+    const bool terrainGeometricDisplacementEnabled = (sampleFlags & TERRAIN_SAMPLE_GEOMETRIC_DISPLACEMENT) != 0u;
+    bool terrainParallaxEnabled = !terrainGeometricDisplacementEnabled &&
+        terrainFrame.parallax != 0u &&
+        terrainFrame.parallaxHeightScale > 0.0f;
+#if defined(TERRAIN_SECONDARY_HITS)
+    terrainParallaxEnabled = terrainParallaxEnabled && TERRAIN_HIT_IS_PRIMARY();
+    // Bounce hits take each layer with one tap: stochastic tiling only hides repetition on screen, and three taps per layer
+    // measured 0.23 ms of 14.2 at the saved camera, for direct fallbacks alone.
+    if (!TERRAIN_HIT_IS_PRIMARY())
+    {
+        terrainStochasticSamplingEnabled = false;
+        terrainStochasticDiffuseEnabled = false;
+        terrainStochasticNormalEnabled = false;
+        terrainStochasticHeightEnabled = false;
+        terrainGaussianStochasticEnabled = false;
+        terrainStochasticDerivativeNormalsEnabled = false;
+    }
+#endif
+    if (terrain.regionSizeWorld <= 0.0f ||
+        terrain.regionCountX == 0u || terrain.regionCountY == 0u || terrain.layerCount == 0u)
+    {
+        return false;
+    }
+
+    float2 terrainXY = TerrainXYFromWorldPosition(positionWS);
+    int2 regionCoord = int2(floor(terrainXY / terrain.regionSizeWorld));
+    uint2 localRegion;
+    localRegion.x = (uint)(regionCoord.x - terrain.minRegionX);
+    localRegion.y = (uint)(regionCoord.y - terrain.minRegionY);
+    if (regionCoord.x < terrain.minRegionX || regionCoord.y < terrain.minRegionY ||
+        localRegion.x >= terrain.regionCountX || localRegion.y >= terrain.regionCountY)
+    {
+        return false;
+    }
+
+    uint regionIndex = terrain.regionBase + localRegion.y * terrain.regionCountX + localRegion.x;
+    if (regionIndex >= terrain.regionBase + terrain.regionCount)
+    {
+        return false;
+    }
+    TerrainRegionInfo region = terrainRegions[regionIndex];
+    if (region.layerRefCount == 0u || region.weightSampleSide < 2u)
+    {
+        return false;
+    }
+
+    ctx.terrain = terrain;
+    ctx.region = region;
+    ctx.terrainXY = terrainXY;
+    ctx.regionLocal = terrainXY - float2(regionCoord) * terrain.regionSizeWorld;
+    ctx.terrainXYDdx = TerrainXYDerivativeFromWorldDerivative(dpdxWS);
+    ctx.terrainXYDdy = TerrainXYDerivativeFromWorldDerivative(dpdyWS);
+    ctx.basis = TerrainBasis(normalWSBase);
+    ctx.parallaxMaxSteps = clamp(terrainFrame.parallaxMaxSteps, 4u, 64u);
+    ctx.parallaxHeightScale = terrainFrame.parallaxHeightScale;
+    ctx.stochasticDiffuse = terrainStochasticDiffuseEnabled;
+    ctx.stochasticNormal = terrainStochasticNormalEnabled;
+    ctx.stochasticHeight = terrainStochasticHeightEnabled;
+    ctx.gaussian = terrainGaussianStochasticEnabled;
+    ctx.derivativeNormals = terrainStochasticDerivativeNormalsEnabled;
+    ctx.blendCurve = terrainFrame.stochasticBlendCurve;
+    ctx.parallaxFade = 0.0f;
+    ctx.viewDir = 0.0f.xxx;
+    if (terrainParallaxEnabled)
+    {
+        float3 cameraDelta = terrainFrame.cameraPositionWS - positionWS;
+        float terrainViewDistance = length(cameraDelta);
+        ctx.viewDir = cameraDelta * rcp(max(terrainViewDistance, 1.0e-5f));
+        ctx.parallaxFade = TerrainParallaxDistanceFade(
+            terrainViewDistance,
+            terrainFrame.parallaxFadeStart,
+            terrainFrame.parallaxFadeEnd);
+        terrainParallaxEnabled = ctx.parallaxFade > TERRAIN_PARALLAX_MIN_FADE;
+    }
+    ctx.parallax = terrainParallaxEnabled;
+    return true;
+}
+
+// The region's localLayer'th layer at the sample: false (weight 0) where its paint weight is negligible or its reference is out of
+// range. Its textures are sampled through the host (terrain.textures), which accumulates into feedback.
+bool TerrainSampleLayer(TerrainLayerContext ctx, uint localLayer, inout TerrainHostFeedback feedback, out TerrainLayerSample o)
+{
+    o = (TerrainLayerSample)0;
+    o.normalTS = float3(0.0f, 0.0f, 1.0f);
+    if (localLayer >= ctx.region.layerRefCount)
+    {
+        return false;
+    }
+    StructuredBuffer<TerrainLayerInfo> terrainLayers = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Layers)];
+    StructuredBuffer<TerrainStochasticLayerInfo> terrainStochasticLayers = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::StochasticLayers)];
+    StructuredBuffer<TerrainLayerRefInfo> terrainLayerRefs = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::LayerRefs)];
+    StructuredBuffer<uint> terrainWeightBlocks = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::WeightBlocks)];
+    const TerrainSetInfo terrain = ctx.terrain;
+
+    float weight = TerrainInterpolateLayerWeight(terrainWeightBlocks, terrain, ctx.region, localLayer, ctx.regionLocal);
+    if (weight <= 0.0001f)
+    {
+        return false;
+    }
+    uint layerRefIndex = terrain.layerRefBase + ctx.region.layerRefStart + localLayer;
+    if (layerRefIndex >= terrain.layerRefBase + terrain.layerRefCount)
+    {
+        return false;
+    }
+    uint layerIndex = min(terrain.layerBase + terrainLayerRefs[layerRefIndex].layerIndex, terrain.layerBase + terrain.layerCount - 1u);
+    TerrainLayerInfo layer = terrainLayers[layerIndex];
+    TerrainRvtNoteUnboundLayer(layer);
+    o.weight = weight;
+    o.flags = layer.flags;
+    o.uvScale = layer.uvScale;
+    o.glintDensity = layer.glintDensity;
+    o.glintMicroRoughness = layer.glintMicroRoughness;
+    o.glintFilterWidth = layer.glintFilterWidth;
+    o.heightScale = max(layer.heightScale, 0.0f);
+    float2 layerUv = ctx.terrainXY * layer.uvScale;
+    float2 layerDUdx = ctx.terrainXYDdx * layer.uvScale;
+    float2 layerDUdy = ctx.terrainXYDdy * layer.uvScale;
+    bool hasStochasticLayer = layer.stochasticLayerIndex != TERRAIN_INVALID_DESCRIPTOR;
+    TerrainStochasticLayerInfo stochasticLayer = (TerrainStochasticLayerInfo)0;
+    float contextScale = TERRAIN_DEFAULT_STOCHASTIC_SCALE;
+    if (hasStochasticLayer)
+    {
+        stochasticLayer = terrainStochasticLayers[layer.stochasticLayerIndex];
+        contextScale = max(stochasticLayer.stochasticScale, 0.001f);
+    }
+    if (ctx.parallax && weight >= TERRAIN_PARALLAX_MIN_LAYER_WEIGHT && TerrainCanSampleHeight(layer))
+    {
+        float layerHeightScale = ctx.parallaxHeightScale * ctx.parallaxFade * max(layer.heightScale, 0.0f);
+        layerUv = TerrainParallaxCoords(
+            layer,
+            stochasticLayer,
+            hasStochasticLayer,
+            ctx.stochasticHeight,
+            ctx.gaussian,
+            ctx.stochasticHeight,
+            contextScale,
+            ctx.blendCurve,
+            ctx.basis,
+            layerUv,
+            ctx.viewDir,
+            layerHeightScale,
+            ctx.parallaxMaxSteps,
+            layerDUdx,
+            layerDUdy);
+        o.parallaxApplied = true;
+    }
+    bool wantsDerivativeNormalContext = ctx.derivativeNormals &&
+        layer.normalTextureIndex != TERRAIN_INVALID_DESCRIPTOR &&
+        layer.normalSamplerIndex != TERRAIN_INVALID_DESCRIPTOR;
+    bool wantsDirectDiffuseContext = ctx.stochasticDiffuse &&
+        layer.diffuseTextureIndex != TERRAIN_INVALID_DESCRIPTOR &&
+        layer.diffuseSamplerIndex != TERRAIN_INVALID_DESCRIPTOR;
+    bool wantsGaussianStochasticContext =
+        ctx.gaussian &&
+        (ctx.stochasticDiffuse || ctx.stochasticNormal) &&
+        hasStochasticLayer;
+    bool wantsHeightContext = ctx.stochasticHeight && TerrainCanSampleHeight(layer);
+    bool wantsStochasticContext =
+        wantsDirectDiffuseContext ||
+        wantsGaussianStochasticContext ||
+        wantsDerivativeNormalContext ||
+        wantsHeightContext;
+    bool hasStochasticContext = false;
+    TerrainStochasticContext stochasticContext = (TerrainStochasticContext)0;
+    if (wantsStochasticContext)
+    {
+        hasStochasticContext = TerrainTryBuildLayerStochasticContext(
+            layer,
+            layerUv,
+            layerDUdx,
+            layerDUdy,
+            contextScale,
+            ctx.blendCurve,
+            stochasticContext);
+    }
+
+    float layerHeight = 1.0f;
+    o.hasHeight = TerrainTrySampleLayerHeightFromMaterialContext(
+        layer,
+        stochasticLayer,
+        hasStochasticLayer,
+        ctx.stochasticHeight,
+        ctx.gaussian,
+        ctx.stochasticHeight,
+        contextScale,
+        ctx.blendCurve,
+        layerUv,
+        layerDUdx,
+        layerDUdy,
+        hasStochasticContext,
+        stochasticContext,
+        layerHeight);
+    o.height = layerHeight;
+
+    float3 layerBaseColor = layer.fallbackColor.rgb;
+    if (ctx.stochasticDiffuse &&
+        !ctx.gaussian &&
+        hasStochasticContext &&
+        layer.diffuseTextureIndex != TERRAIN_INVALID_DESCRIPTOR &&
+        layer.diffuseSamplerIndex != TERRAIN_INVALID_DESCRIPTOR)
+    {
+        Texture2D<float4> diffuseTex = ResourceDescriptorHeap[NonUniformResourceIndex(layer.diffuseTextureIndex)];
+        SamplerState diffuseSampler = SamplerDescriptorHeap[NonUniformResourceIndex(layer.diffuseSamplerIndex)];
+        layerBaseColor = TerrainSampleMikkelsenDiffuse(diffuseTex, diffuseSampler, layer.diffuseStreamingTextureID, stochasticContext);
+    }
+    else if (ctx.stochasticDiffuse &&
+        ctx.gaussian &&
+        hasStochasticLayer &&
+        hasStochasticContext &&
+        (stochasticLayer.diffuseFlags & TERRAIN_STOCHASTIC_FLAG_DIFFUSE) != 0u &&
+        layer.diffuseSamplerIndex != TERRAIN_INVALID_DESCRIPTOR &&
+        stochasticLayer.diffuseGaussianTextureIndex != TERRAIN_INVALID_DESCRIPTOR &&
+        stochasticLayer.diffuseInverseLutTextureIndex != TERRAIN_INVALID_DESCRIPTOR &&
+        stochasticLayer.diffuseInverseLutSamplerIndex != TERRAIN_INVALID_DESCRIPTOR)
+    {
+        SamplerState stochasticTextureSampler = SamplerDescriptorHeap[NonUniformResourceIndex(layer.diffuseSamplerIndex)];
+        layerBaseColor = TerrainSampleStochasticDiffuse(stochasticLayer, stochasticContext, stochasticTextureSampler);
+    }
+    else if (layer.diffuseTextureIndex != TERRAIN_INVALID_DESCRIPTOR && layer.diffuseSamplerIndex != TERRAIN_INVALID_DESCRIPTOR)
+    {
+        Texture2D<float4> diffuseTex = ResourceDescriptorHeap[NonUniformResourceIndex(layer.diffuseTextureIndex)];
+        SamplerState diffuseSampler = SamplerDescriptorHeap[NonUniformResourceIndex(layer.diffuseSamplerIndex)];
+        layerBaseColor = TerrainHostSampleGrad(diffuseTex, diffuseSampler, layer.diffuseStreamingTextureID, layerUv, layerDUdx, layerDUdy, feedback).rgb;
+    }
+    o.baseColor = layerBaseColor;
+
+    o.roughness = 0.9f;
+    o.metallic = 0.0f;
+    o.ambientOcclusion = 1.0f;
+    if ((layer.flags & TERRAIN_LAYER_FLAG_PBR) != 0u &&
+        layer.rmaosTextureIndex != TERRAIN_INVALID_DESCRIPTOR &&
+        layer.rmaosSamplerIndex != TERRAIN_INVALID_DESCRIPTOR)
+    {
+        Texture2D<float4> rmaosTex = ResourceDescriptorHeap[NonUniformResourceIndex(layer.rmaosTextureIndex)];
+        SamplerState rmaosSampler = SamplerDescriptorHeap[NonUniformResourceIndex(layer.rmaosSamplerIndex)];
+        float4 rmaos = TerrainHostSampleGrad(rmaosTex, rmaosSampler, layer.rmaosStreamingTextureID, layerUv, layerDUdx, layerDUdy, feedback);
+        o.roughness = clamp(rmaos.r * max(layer.roughnessScale, 0.0f), 0.04f, 1.0f);
+        o.metallic = saturate(rmaos.g);
+        o.ambientOcclusion = saturate(rmaos.b);
+    }
+
+    if (ctx.derivativeNormals &&
+        hasStochasticContext &&
+        layer.normalTextureIndex != TERRAIN_INVALID_DESCRIPTOR &&
+        layer.normalSamplerIndex != TERRAIN_INVALID_DESCRIPTOR)
+    {
+        Texture2D<float4> normalTex = ResourceDescriptorHeap[NonUniformResourceIndex(layer.normalTextureIndex)];
+        SamplerState normalSampler = SamplerDescriptorHeap[NonUniformResourceIndex(layer.normalSamplerIndex)];
+        o.normalTS = TerrainSampleStochasticNormalDerivative(normalTex, normalSampler, layer.normalStreamingTextureID, stochasticContext, layer.normalChannels);
+    }
+    else if (ctx.stochasticNormal &&
+        ctx.gaussian &&
+        hasStochasticLayer &&
+        hasStochasticContext &&
+        (stochasticLayer.normalFlags & TERRAIN_STOCHASTIC_FLAG_NORMAL) != 0u &&
+        (layer.normalSamplerIndex != TERRAIN_INVALID_DESCRIPTOR || layer.diffuseSamplerIndex != TERRAIN_INVALID_DESCRIPTOR) &&
+        stochasticLayer.normalGaussianTextureIndex != TERRAIN_INVALID_DESCRIPTOR &&
+        stochasticLayer.normalInverseLutTextureIndex != TERRAIN_INVALID_DESCRIPTOR &&
+        stochasticLayer.normalInverseLutSamplerIndex != TERRAIN_INVALID_DESCRIPTOR)
+    {
+        uint normalSampleSamplerIndex = layer.normalSamplerIndex != TERRAIN_INVALID_DESCRIPTOR
+            ? layer.normalSamplerIndex
+            : layer.diffuseSamplerIndex;
+        SamplerState stochasticTextureSampler = SamplerDescriptorHeap[NonUniformResourceIndex(normalSampleSamplerIndex)];
+        o.normalTS = TerrainSampleStochasticNormal(stochasticLayer, stochasticContext, stochasticTextureSampler);
+    }
+    else if (layer.normalTextureIndex != TERRAIN_INVALID_DESCRIPTOR && layer.normalSamplerIndex != TERRAIN_INVALID_DESCRIPTOR)
+    {
+        Texture2D<float4> normalTex = ResourceDescriptorHeap[NonUniformResourceIndex(layer.normalTextureIndex)];
+        SamplerState normalSampler = SamplerDescriptorHeap[NonUniformResourceIndex(layer.normalSamplerIndex)];
+        o.normalTS = TerrainDecodeNormal(
+            TerrainHostSampleGrad(normalTex, normalSampler, layer.normalStreamingTextureID, layerUv, layerDUdx, layerDUdy, feedback),
+            layer.normalChannels);
+    }
+    return true;
+}
+
+// A layer's paint weight and ambient occlusion alone (its rmaos texture's blue at the layer's UV, without parallax or stochastic
+// tiling): for a blend that keeps occlusion apart from the surface. False (weight 0, occlusion 1) as TerrainSampleLayer.
+bool TerrainSampleLayerOcclusion(TerrainLayerContext ctx, uint localLayer, inout TerrainHostFeedback feedback, out float weight, out float occlusion)
+{
+    weight = 0.0f;
+    occlusion = 1.0f;
+    if (localLayer >= ctx.region.layerRefCount)
+    {
+        return false;
+    }
+    StructuredBuffer<TerrainLayerInfo> terrainLayers = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Layers)];
+    StructuredBuffer<TerrainLayerRefInfo> terrainLayerRefs = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::LayerRefs)];
+    StructuredBuffer<uint> terrainWeightBlocks = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::WeightBlocks)];
+    const TerrainSetInfo terrain = ctx.terrain;
+    const float w = TerrainInterpolateLayerWeight(terrainWeightBlocks, terrain, ctx.region, localLayer, ctx.regionLocal);
+    const uint layerRefIndex = terrain.layerRefBase + ctx.region.layerRefStart + localLayer;
+    if (w <= 0.0001f || layerRefIndex >= terrain.layerRefBase + terrain.layerRefCount)
+    {
+        return false;
+    }
+    const uint layerIndex = min(terrain.layerBase + terrainLayerRefs[layerRefIndex].layerIndex, terrain.layerBase + terrain.layerCount - 1u);
+    const TerrainLayerInfo layer = terrainLayers[layerIndex];
+    weight = w;
+    if ((layer.flags & TERRAIN_LAYER_FLAG_PBR) != 0u &&
+        layer.rmaosTextureIndex != TERRAIN_INVALID_DESCRIPTOR &&
+        layer.rmaosSamplerIndex != TERRAIN_INVALID_DESCRIPTOR)
+    {
+        Texture2D<float4> rmaosTex = ResourceDescriptorHeap[NonUniformResourceIndex(layer.rmaosTextureIndex)];
+        SamplerState rmaosSampler = SamplerDescriptorHeap[NonUniformResourceIndex(layer.rmaosSamplerIndex)];
+        occlusion = saturate(TerrainHostSampleGrad(rmaosTex, rmaosSampler, layer.rmaosStreamingTextureID, ctx.terrainXY * layer.uvScale,
+            ctx.terrainXYDdx * layer.uvScale, ctx.terrainXYDdy * layer.uvScale, feedback).b);
+    }
+    return true;
+}
+
 // Evaluates terrain set terrainSetIndex at positionWS (RVT first, then direct evaluation), writing the surface's material
 // parameters. Fields it does not reach keep the caller's values: a host copies its own defaults in and the result out.
-// sampleFlags: TERRAIN_SAMPLE_* (terrain.hlsli).
+// sampleFlags: TERRAIN_SAMPLE_* (terrain.hlsli). TerrainTrySampleRvtSurface, TerrainBuildLayerContext and TerrainSampleLayer compute
+// the same per layer for a host's own blend; this function keeps its own copy of their code, because built on them it cost SaveLab's
+// terrain pose +19% of EvaluateMaterialGroupsPass (1.47 against 1.23 ms; DXC's code for the layer loop over the context struct).
+// Change both together.
 void TerrainEvaluateSurface(
     uint sampleFlags,
     uint terrainSetIndex,
