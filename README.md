@@ -102,6 +102,14 @@ The module ships the documents and loads neither: it links no MaterialX and no m
 MaterialX documents loads `kMaterialDocument` over its libraries and the module's (`kProviderLibrary`, `kLandLibrary`), sets
 the constants, and picks a form.
 
+BasicRenderer loads the document through `ORGMaterialsMtlx` and uses the custom-node form by default; `BR_TERRAIN_FORM=land`
+picks the folded form, and its preprocess compiles both forms' programs. Measured at SaveLab's terrain pose, the folded form
+costs about 47% more in `EvaluateMaterialGroupsPass` (1.23 against 1.81 ms), and 2.1 times as much on the demo terrain, which
+has no RVT; both forms are kept, custom the default (LS6). BasicRenderer's
+`Scripting/Scenarios/Materials/terrain_examples.mtlx` shows rules written on each form (`M_terrain_land_rules`,
+`M_terrain_custom_rules`: height sharpness, a noise detail weight, slope and altitude snow, vertex colour), bound to the demo
+terrain by its `terrain-examples` scenario.
+
 **Host bake.** With `Options::rvtBake` enabled, the RVT bake (`TerrainRvtGenerateMaterialPagesPass`) compiles with
 `TERRAIN_RVT_HOST_BAKE` and the bake's defines, and fills each texel by calling the host's
 `TerrainHostBakeSurface(set, position, dpdx, dpdy, inout TerrainSurface)` from `TerrainHost/terrain_rvt_bake.hlsli` instead of
