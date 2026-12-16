@@ -62,7 +62,9 @@ BasicRenderer is a worked example:
 a host whose materials compile from MaterialX node graphs: `ND_terrain_surface` (one slab with the dominant layer's glint),
 `ND_terrain_height` and `ND_terrain_occlusion`. Each takes the world position, normal, vertex colour 0, the terrain set and the
 sample flags. The document is data: the module links no materials library, and the host loads the document as a provider
-library with `TerrainHost/` as the root its files resolve under. The host implements the functions it names in
+library with `TerrainHost/` as the root its files resolve under. Its serialized form, `terrain_providers.mtlx.bin` (staged
+beside it), is what a host without MaterialX reads; the materials module's `MaterialsProviderLibraries` writes it from the
+document, so rerun that tool after editing the document (its check test fails until then). The host implements the functions it names in
 `TerrainHost/terrain_material_nodes.hlsli`, and declares `SamplingInterfaceResources(true)` on the passes that run them (the
 document's resource set `terrain.sampling`, `kSamplingResources`).
 

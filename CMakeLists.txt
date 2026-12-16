@@ -42,6 +42,8 @@ set(TERRAIN_SHADER_FILES
     "${CMAKE_CURRENT_LIST_DIR}/shaders/TerrainRvtEncode.hlsl"
     # The surface nodes' declarations (README.md, "Surface nodes"; kProviderLibrary): data a host loads, staged beside the kernels.
     "${CMAKE_CURRENT_LIST_DIR}/shaders/terrain_providers.mtlx"
+    # Its serialized form, which a host without MaterialX reads (the materials module's MaterialsProviderLibraries writes it).
+    "${CMAKE_CURRENT_LIST_DIR}/shaders/terrain_providers.mtlx.bin"
     # The terrain as a graph (README.md, "Terrain as a graph"; kLandLibrary, kMaterialDocument): data too.
     "${CMAKE_CURRENT_LIST_DIR}/shaders/terrain_land.mtlx"
     "${CMAKE_CURRENT_LIST_DIR}/shaders/terrain_material.mtlx")
