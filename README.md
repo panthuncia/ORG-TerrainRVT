@@ -87,8 +87,9 @@ publishes it under the exports `kLayerListRecordsExport` and `kLayerListStateExp
   occlusion. `land_sharpness` (default 0) sharpens the transitions by height.
 
 Both forms take the same constants (`kMaterialConstants`: `terrain_set`, `sample_flags`, `displacement_min`, `displacement_max`,
-`land_sharpness`) and give the same displacement and blend height. They differ where the folded form cannot do what the
-custom node does:
+`land_sharpness`) and give the same displacement and blend height. Both multiply the displacement by the host value
+`terrain.displacement_scale` (1 where the host provides none), so the program returns the final offset. They
+differ where the folded form cannot do what the custom node does:
 - Normals: the fold merges the layers' slabs, so their normals are merged by the material fit (pairwise, in world space) rather
   than blended in the layers' derivative space. Where layers cross, the normals differ by a few degrees, and the RVT baked from
   the folded form carries the same.

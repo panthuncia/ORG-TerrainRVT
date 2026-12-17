@@ -14,7 +14,8 @@
 
     Both share the instance values a host sets per terrain row, as constant nodes by name: terrain_set, sample_flags
     (TERRAIN_SAMPLE_*), displacement_min and displacement_max (the range the height, saturated, displaces over; 0 and 0 for a row
-    that does not displace). M_terrain_land also has land_sharpness (ND_terrain_land_layer's sharpness: 0, the paint weights
+    that does not displace). A host may scale the displacement as a whole: the external value terrain.displacement_scale (1 where
+    the host registers none). M_terrain_land also has land_sharpness (ND_terrain_land_layer's sharpness: 0, the paint weights
     alone). Their height (terrain_height) is blend.height and the displacement's source in both.
   -->
 
@@ -44,7 +45,7 @@
     <input name="value" type="float" value="0.0" />
   </constant>
 
-  <!-- Shared: the height, blend.height and the displacement over the row's range. -->
+  <!-- Shared: the height, blend.height and the displacement over the row's range, times the host's scale. -->
   <terrain_height name="height" type="float">
     <input name="position" type="vector3" nodename="terrain_position" />
     <input name="normal" type="vector3" nodename="terrain_normal" />
@@ -55,11 +56,19 @@
   <clamp name="height_saturated" type="float">
     <input name="in" type="float" nodename="height" />
   </clamp>
-  <mix name="displacement" type="float">
+  <mix name="displacement_range" type="float">
     <input name="bg" type="float" nodename="displacement_min" />
     <input name="fg" type="float" nodename="displacement_max" />
     <input name="mix" type="float" nodename="height_saturated" />
   </mix>
+  <br_external name="displacement_scale" type="float">
+    <input name="name" type="string" value="terrain.displacement_scale" uniform="true" />
+    <input name="default" type="float" value="1.0" />
+  </br_external>
+  <multiply name="displacement" type="float">
+    <input name="in1" type="float" nodename="displacement_range" />
+    <input name="in2" type="float" nodename="displacement_scale" />
+  </multiply>
 
   <!-- M_terrain: the custom-node form. -->
   <terrain_surface name="surface" type="brsurface">
