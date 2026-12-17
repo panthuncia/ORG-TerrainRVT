@@ -47,7 +47,7 @@ uint32_t FloatBits(float value) {
 // ---- Resources.
 
 std::shared_ptr<org::Buffer> MakeBuffer(uint32_t elements, uint32_t stride, const char* name, bool indirectArguments = false) {
-    auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(elements, stride, true, indirectArguments, false, rhi::HeapType::DeviceLocal);
+    auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, elements, stride, true, indirectArguments, false, rhi::HeapType::DeviceLocal);
     buffer->SetAllowAlias(false);
     buffer->SetName(name);
     org::memory::SetResourceUsageHint(*buffer, kUsageHint);
@@ -56,7 +56,7 @@ std::shared_ptr<org::Buffer> MakeBuffer(uint32_t elements, uint32_t stride, cons
 
 std::shared_ptr<org::Buffer> MakeFrameBuffer() {
     constexpr uint32_t size = (sizeof(gpu::TerrainFrameConstants) + 255u) & ~255u;
-    auto buffer = org::Buffer::CreateShared(rhi::HeapType::DeviceLocal, size, false);
+    auto buffer = org::Buffer::CreateShared(rhi::ContentLifetime::Persistent, rhi::HeapType::DeviceLocal, size, false);
     buffer->SetName("Terrain::Frame");
     org::BufferBase::DescriptorRequirements views{};
     views.createCBV = true;
@@ -72,6 +72,7 @@ std::shared_ptr<org::Buffer> MakeFrameBuffer() {
 std::shared_ptr<org::Resource> MakeAtlas(const RvtConfig& config, const char* name, rhi::Format format, uint32_t channels,
     rhi::Format compressedFormat = rhi::Format::Unknown) {
     org::TextureDescription desc;
+    desc.contentLifetime = rhi::ContentLifetime::Persistent; // pages stay resident
     desc.arraySize = config.atlasPoolCount;
     desc.channels = channels;
     desc.isCubemap = false;
@@ -498,7 +499,7 @@ void RegisterScratch(org::RenderGraph& graph, const RvtConfig& config) {
     // a texture would get a pool of its own. Made with every graph, never kept with the persistent resources.
     const uint32_t scratchTexels = config.TileSide() * config.TileSide() * config.maxGeneratedPagesPerFrame;
     const auto scratch = [&](std::string_view name, const char* debugName) {
-        auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(scratchTexels, sizeof(uint32_t), true, false, false, rhi::HeapType::DeviceLocal);
+        auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Transient, scratchTexels, sizeof(uint32_t), true, false, false, rhi::HeapType::DeviceLocal);
         buffer->SetAllowAlias(true);
         buffer->SetName(debugName);
         org::memory::SetResourceUsageHint(*buffer, "Terrain RVT compression scratch");
