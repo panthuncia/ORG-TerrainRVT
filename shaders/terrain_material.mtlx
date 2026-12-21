@@ -61,17 +61,17 @@
     <input name="fg" type="float" nodename="displacement_max" />
     <input name="mix" type="float" nodename="height_saturated" />
   </mix>
-  <br_external name="displacement_scale" type="float">
+  <orgm_external name="displacement_scale" type="float">
     <input name="name" type="string" value="terrain.displacement_scale" uniform="true" />
     <input name="default" type="float" value="1.0" />
-  </br_external>
+  </orgm_external>
   <multiply name="displacement" type="float">
     <input name="in1" type="float" nodename="displacement_range" />
     <input name="in2" type="float" nodename="displacement_scale" />
   </multiply>
 
   <!-- M_terrain: the custom-node form. -->
-  <terrain_surface name="surface" type="brsurface">
+  <terrain_surface name="surface" type="orgmsurface">
     <input name="position" type="vector3" nodename="terrain_position" />
     <input name="normal" type="vector3" nodename="terrain_normal" />
     <input name="color" type="color3" nodename="vertex_color" />
@@ -85,12 +85,12 @@
     <input name="terrain_set" type="integer" nodename="terrain_set" />
     <input name="sample_flags" type="integer" nodename="sample_flags" />
   </terrain_occlusion>
-  <br_material name="M_terrain" type="material">
-    <input name="surface" type="brsurface" nodename="surface" />
+  <orgm_material name="M_terrain" type="material">
+    <input name="surface" type="orgmsurface" nodename="surface" />
     <input name="occlusion" type="float" nodename="occlusion" />
     <input name="displacement" type="float" nodename="displacement" />
     <input name="blend_height" type="float" nodename="height" />
-  </br_material>
+  </orgm_material>
 
   <!-- M_terrain_land: the graph form. -->
   <terrain_rvt name="rvt" type="multioutput">
@@ -136,7 +136,7 @@
     <input name="fg" type="color3" nodename="rvt_albedo" />
     <input name="mix" type="float" nodename="rvt" output="metallic" />
   </mix>
-  <br_slab name="rvt_surface" type="brsurface">
+  <orgm_slab name="rvt_surface" type="orgmsurface">
     <input name="diffuse_albedo" type="color3" nodename="rvt_diffuse" />
     <input name="f0" type="color3" nodename="rvt_f0" />
     <input name="roughness" type="float" nodename="rvt" output="roughness" />
@@ -146,9 +146,9 @@
     <input name="glint_micro_roughness" type="float" nodename="glint_micro" />
     <input name="glint_filter_width" type="float" nodename="glint_filter" />
     <input name="glint_texcoord" type="vector2" nodename="glint_texcoord" />
-  </br_slab>
-  <terrain_land_layer name="land_layers" type="multioutput" brfold="parameter" brlist="terrain.layers" brmax="32">
-    <input name="default" type="brsurface" nodename="rvt_surface" />
+  </orgm_slab>
+  <terrain_land_layer name="land_layers" type="multioutput" orgmfold="parameter" orgmlist="terrain.layers" orgmmax="32">
+    <input name="default" type="orgmsurface" nodename="rvt_surface" />
     <input name="position" type="vector3" nodename="terrain_position" />
     <input name="normal" type="vector3" nodename="terrain_normal" />
     <input name="color" type="color3" nodename="vertex_color" />
@@ -159,7 +159,7 @@
     <input name="glint" type="vector4" nodename="glint" />
     <input name="glint_texcoord" type="vector2" nodename="glint_texcoord" />
   </terrain_land_layer>
-  <terrain_land_occlusion name="land_occlusion_sum" type="vector2" brfold="sum" brlist="terrain.layers" brmax="32">
+  <terrain_land_occlusion name="land_occlusion_sum" type="vector2" orgmfold="sum" orgmlist="terrain.layers" orgmmax="32">
     <input name="position" type="vector3" nodename="terrain_position" />
     <input name="normal" type="vector3" nodename="terrain_normal" />
     <input name="terrain_set" type="integer" nodename="terrain_set" />
@@ -188,10 +188,10 @@
     <input name="in1" type="float" nodename="land_occlusion_ratio" />
     <input name="in2" type="float" nodename="rvt" output="occlusion" />
   </ifgreater>
-  <br_material name="M_terrain_land" type="material">
-    <input name="surface" type="brsurface" nodename="land_layers" output="out" />
+  <orgm_material name="M_terrain_land" type="material">
+    <input name="surface" type="orgmsurface" nodename="land_layers" output="out" />
     <input name="occlusion" type="float" nodename="land_occlusion" />
     <input name="displacement" type="float" nodename="displacement" />
     <input name="blend_height" type="float" nodename="height" />
-  </br_material>
+  </orgm_material>
 </materialx>

@@ -3,7 +3,7 @@
   <!--
     The terrain's surface nodes, declared for a host whose materials compile from MaterialX node graphs (README.md, "Surface
     nodes"). The module links no materials library: this document is data a host loads as a provider library (the target
-    brhlsl and the br* attributes are that host's terms). Each node is implemented by the host, in TerrainHost/terrain_material_nodes.hlsli
+    orgmhlsl and the orgm* attributes are that host's terms). Each node is implemented by the host, in TerrainHost/terrain_material_nodes.hlsli
     (the file names resolve under the host prefix, kHostShaderPrefix), over the module's terrain.sample (TerrainEvaluateSurface,
     TerrainSampleGeometricHeight*):
 
@@ -11,12 +11,12 @@
       ND_terrain_height      TerrainHeightNode      the blended layer height, for blending and displacement
       ND_terrain_occlusion   TerrainOcclusionNode   the layers' ambient occlusion
 
-    Every node takes the world position (its screen gradients pass through: brderivative passthrough:position), the shading
+    Every node takes the world position (its screen gradients pass through: orgmderivative passthrough:position), the shading
     normal, vertex colour 0 and two per-instance values: the terrain set and the sample flags (TERRAIN_SAMPLE_*). They read the
     module's sampling resources, which a host declares on every pass that runs them: the resource set terrain.sampling
     (Terrain.h kSamplingResources: SamplingInterfaceResources(true)).
 
-    brversion: 2 since the nodes moved from the host's own registration to this document (their file and functions changed).
+    orgmversion: 2 since the nodes moved from the host's own registration to this document (their file and functions changed).
 
     The layer nodes (OP9.4): the pieces a layer blend written as a graph is made of (terrain_land.mtlx, README.md "Terrain as a
     graph"). Same inputs as above, plus a layer's slot in its region (the record list terrain.layers' slot field) and `skip`
@@ -37,18 +37,18 @@
     in slot order): slot, the layer's row (layer), its TERRAIN_LAYER_FLAG_* (flags) and UV scale. The host produces it (its
     exports TerrainLayers::Records and TerrainLayers::State, the resource set terrain.layers) for its active terrain set.
   -->
-  <nodedef name="ND_terrain_surface" node="terrain_surface" nodegroup="pbr" brshape="slab+glint"
+  <nodedef name="ND_terrain_surface" node="terrain_surface" nodegroup="pbr" orgmshape="slab+glint"
            doc="The terrain's layered surface at a world position.">
     <input name="position" type="vector3" defaultgeomprop="Pworld" />
     <input name="normal" type="vector3" defaultgeomprop="Nworld" />
     <input name="color" type="color3" value="1, 1, 1" />
     <input name="terrain_set" type="integer" value="0" />
     <input name="sample_flags" type="integer" value="0" />
-    <output name="out" type="brsurface" />
+    <output name="out" type="orgmsurface" />
   </nodedef>
-  <implementation name="IM_terrain_surface_brhlsl" nodedef="ND_terrain_surface" target="brhlsl" file="terrain_material_nodes.hlsli"
-                  function="TerrainSurfaceNode" brderivative="passthrough:position" brrequires="position, normal, color, gradients"
-                  brresources="terrain.sampling" brversion="2" />
+  <implementation name="IM_terrain_surface_orgmhlsl" nodedef="ND_terrain_surface" target="orgmhlsl" file="terrain_material_nodes.hlsli"
+                  function="TerrainSurfaceNode" orgmderivative="passthrough:position" orgmrequires="position, normal, color, gradients"
+                  orgmresources="terrain.sampling" orgmversion="2" />
 
   <nodedef name="ND_terrain_height" node="terrain_height" nodegroup="procedural"
            doc="The terrain's blended layer height at a world position.">
@@ -59,9 +59,9 @@
     <input name="sample_flags" type="integer" value="0" />
     <output name="out" type="float" />
   </nodedef>
-  <implementation name="IM_terrain_height_brhlsl" nodedef="ND_terrain_height" target="brhlsl" file="terrain_material_nodes.hlsli"
-                  function="TerrainHeightNode" brderivative="passthrough:position" brrequires="position, normal, color, gradients"
-                  brresources="terrain.sampling" brversion="2" />
+  <implementation name="IM_terrain_height_orgmhlsl" nodedef="ND_terrain_height" target="orgmhlsl" file="terrain_material_nodes.hlsli"
+                  function="TerrainHeightNode" orgmderivative="passthrough:position" orgmrequires="position, normal, color, gradients"
+                  orgmresources="terrain.sampling" orgmversion="2" />
 
   <nodedef name="ND_terrain_occlusion" node="terrain_occlusion" nodegroup="procedural"
            doc="The terrain layers' ambient occlusion at a world position.">
@@ -72,15 +72,15 @@
     <input name="sample_flags" type="integer" value="0" />
     <output name="out" type="float" />
   </nodedef>
-  <implementation name="IM_terrain_occlusion_brhlsl" nodedef="ND_terrain_occlusion" target="brhlsl" file="terrain_material_nodes.hlsli"
-                  function="TerrainOcclusionNode" brderivative="passthrough:position" brrequires="position, normal, color, gradients"
-                  brresources="terrain.sampling" brversion="2" />
+  <implementation name="IM_terrain_occlusion_orgmhlsl" nodedef="ND_terrain_occlusion" target="orgmhlsl" file="terrain_material_nodes.hlsli"
+                  function="TerrainOcclusionNode" orgmderivative="passthrough:position" orgmrequires="position, normal, color, gradients"
+                  orgmresources="terrain.sampling" orgmversion="2" />
 
-  <br_external name="terrain_layers" type="integer" brshape="view" brexport="TerrainLayers::Records" brstate="TerrainLayers::State"
-               braddressing="world-planar" brresources="terrain.layers" brrecord="slot:integer, layer:integer, flags:integer, uv_scale:float"
-               brversion="1">
+  <orgm_external name="terrain_layers" type="integer" orgmshape="view" orgmexport="TerrainLayers::Records" orgmstate="TerrainLayers::State"
+               orgmaddressing="world-planar" orgmresources="terrain.layers" orgmrecord="slot:integer, layer:integer, flags:integer, uv_scale:float"
+               orgmversion="1">
     <input name="name" type="string" value="terrain.layers" uniform="true" />
-  </br_external>
+  </orgm_external>
 
   <nodedef name="ND_terrain_layer" node="terrain_layer" nodegroup="pbr"
            doc="One terrain layer at a world position: its paint weight and material.">
@@ -98,9 +98,9 @@
     <output name="height" type="float" />
     <output name="height_scale" type="float" />
   </nodedef>
-  <implementation name="IM_terrain_layer_brhlsl" nodedef="ND_terrain_layer" target="brhlsl" file="terrain_material_nodes.hlsli"
-                  function="TerrainLayerNode" brderivative="passthrough:position" brrequires="position, normal, gradients"
-                  brresources="terrain.sampling" brversion="1" />
+  <implementation name="IM_terrain_layer_orgmhlsl" nodedef="ND_terrain_layer" target="orgmhlsl" file="terrain_material_nodes.hlsli"
+                  function="TerrainLayerNode" orgmderivative="passthrough:position" orgmrequires="position, normal, gradients"
+                  orgmresources="terrain.sampling" orgmversion="1" />
 
   <nodedef name="ND_terrain_layer_occlusion" node="terrain_layer_occlusion" nodegroup="procedural"
            doc="One terrain layer's paint weight and ambient occlusion at a world position.">
@@ -113,9 +113,9 @@
     <output name="weight" type="float" />
     <output name="occlusion" type="float" />
   </nodedef>
-  <implementation name="IM_terrain_layer_occlusion_brhlsl" nodedef="ND_terrain_layer_occlusion" target="brhlsl"
-                  file="terrain_material_nodes.hlsli" function="TerrainLayerOcclusionNode" brderivative="passthrough:position"
-                  brrequires="position, normal, gradients" brresources="terrain.sampling" brversion="1" />
+  <implementation name="IM_terrain_layer_occlusion_orgmhlsl" nodedef="ND_terrain_layer_occlusion" target="orgmhlsl"
+                  file="terrain_material_nodes.hlsli" function="TerrainLayerOcclusionNode" orgmderivative="passthrough:position"
+                  orgmrequires="position, normal, gradients" orgmresources="terrain.sampling" orgmversion="1" />
 
   <nodedef name="ND_terrain_rvt" node="terrain_rvt" nodegroup="pbr"
            doc="The terrain RVT's surface at a world position where resident.">
@@ -130,9 +130,9 @@
     <output name="metallic" type="float" />
     <output name="occlusion" type="float" />
   </nodedef>
-  <implementation name="IM_terrain_rvt_brhlsl" nodedef="ND_terrain_rvt" target="brhlsl" file="terrain_material_nodes.hlsli"
-                  function="TerrainRvtNode" brderivative="passthrough:position" brrequires="position, normal, gradients"
-                  brresources="terrain.sampling" brversion="1" />
+  <implementation name="IM_terrain_rvt_orgmhlsl" nodedef="ND_terrain_rvt" target="orgmhlsl" file="terrain_material_nodes.hlsli"
+                  function="TerrainRvtNode" orgmderivative="passthrough:position" orgmrequires="position, normal, gradients"
+                  orgmresources="terrain.sampling" orgmversion="1" />
 
   <nodedef name="ND_terrain_glint" node="terrain_glint" nodegroup="procedural"
            doc="The dominant glint layer's glint at a world position: density (0: none), micro roughness, filter width, UV scale.">
@@ -140,7 +140,7 @@
     <input name="terrain_set" type="integer" value="0" />
     <output name="out" type="vector4" />
   </nodedef>
-  <implementation name="IM_terrain_glint_brhlsl" nodedef="ND_terrain_glint" target="brhlsl" file="terrain_material_nodes.hlsli"
-                  function="TerrainGlintNode" brderivative="passthrough:position" brrequires="position, gradients"
-                  brresources="terrain.sampling" brversion="1" />
+  <implementation name="IM_terrain_glint_orgmhlsl" nodedef="ND_terrain_glint" target="orgmhlsl" file="terrain_material_nodes.hlsli"
+                  function="TerrainGlintNode" orgmderivative="passthrough:position" orgmrequires="position, gradients"
+                  orgmresources="terrain.sampling" orgmversion="1" />
 </materialx>

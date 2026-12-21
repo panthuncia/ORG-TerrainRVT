@@ -25,7 +25,7 @@
   <nodedef name="ND_terrain_land_layer" node="terrain_land_layer" nodegroup="pbr"
            doc="Fold body: one terrain layer of terrain.layers as a slab, weighted by paint weight and height.">
     <input name="index" type="integer" value="0" />
-    <input name="default" type="brsurface" value="" doc="The fold's default (not read by the body)." />
+    <input name="default" type="orgmsurface" value="" doc="The fold's default (not read by the body)." />
     <input name="position" type="vector3" value="0.0, 0.0, 0.0" />
     <input name="normal" type="vector3" value="0.0, 1.0, 0.0" />
     <input name="color" type="color3" value="1.0, 1.0, 1.0" />
@@ -35,16 +35,16 @@
     <input name="sharpness" type="float" value="0.0" />
     <input name="glint" type="vector4" value="0.0, 0.02, 1.0, 1.0" />
     <input name="glint_texcoord" type="vector2" value="0.0, 0.0" />
-    <output name="out" type="brsurface" />
+    <output name="out" type="orgmsurface" />
     <output name="weight" type="float" />
   </nodedef>
   <nodegraph name="NG_terrain_land_layer" nodedef="ND_terrain_land_layer">
-    <br_list_get name="slot" type="integer">
+    <orgm_list_get name="slot" type="integer">
       <input name="name" type="string" value="terrain.layers" />
       <input name="field" type="string" value="slot" />
       <input name="index" type="integer" interfacename="index" />
       <input name="default" type="integer" value="-1" />
-    </br_list_get>
+    </orgm_list_get>
     <terrain_layer name="layer" type="multioutput">
       <input name="position" type="vector3" interfacename="position" />
       <input name="normal" type="vector3" interfacename="normal" />
@@ -97,7 +97,7 @@
       <input name="in" type="vector4" interfacename="glint" />
       <input name="index" type="integer" value="2" />
     </extract>
-    <br_slab name="slab" type="brsurface">
+    <orgm_slab name="slab" type="orgmsurface">
       <input name="diffuse_albedo" type="color3" nodename="diffuse" />
       <input name="f0" type="color3" nodename="f0" />
       <input name="roughness" type="float" nodename="layer" output="roughness" />
@@ -107,8 +107,8 @@
       <input name="glint_micro_roughness" type="float" nodename="glint_micro" />
       <input name="glint_filter_width" type="float" nodename="glint_filter" />
       <input name="glint_texcoord" type="vector2" interfacename="glint_texcoord" />
-    </br_slab>
-    <output name="out" type="brsurface" nodename="slab" />
+    </orgm_slab>
+    <output name="out" type="orgmsurface" nodename="slab" />
     <output name="weight" type="float" nodename="fold_weight" />
   </nodegraph>
 
@@ -123,12 +123,12 @@
     <output name="out" type="vector2" />
   </nodedef>
   <nodegraph name="NG_terrain_land_occlusion" nodedef="ND_terrain_land_occlusion">
-    <br_list_get name="slot" type="integer">
+    <orgm_list_get name="slot" type="integer">
       <input name="name" type="string" value="terrain.layers" />
       <input name="field" type="string" value="slot" />
       <input name="index" type="integer" interfacename="index" />
       <input name="default" type="integer" value="-1" />
-    </br_list_get>
+    </orgm_list_get>
     <terrain_layer_occlusion name="layer" type="multioutput">
       <input name="position" type="vector3" interfacename="position" />
       <input name="normal" type="vector3" interfacename="normal" />
