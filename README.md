@@ -12,6 +12,7 @@ stream, and how a surface is lit. A sample returns material parameters, never li
   - `terrain::Persistent` and `terrain::EnsurePersistent` hold what outlives a graph: the frame buffer and the RVT's pages.
   - `terrain::RegisterResources` registers them in every graph whose passes sample the terrain.
   - `terrain::DeclareSampling` declares, on a host pass that samples, what the sample reads and writes.
+  - `terrain::EstimateRvtMemory` gives the GPU memory a set of RVT settings takes, by resource group (see "Memory" below).
   - `terrain::res::*` are the resource names the module's shaders read by.
 - `include/ORGTerrainRVT/TerrainGpuTypes.h` holds the row and constant layouts. C++ and HLSL share it.
 
@@ -148,6 +149,32 @@ resources again, empty. A budget change keeps the pages and resizes only the per
 **Compression.** It needs a device that writes BC blocks through a UINT view of the atlas (relaxed format casting on D3D12), and
 a tile side that is a multiple of 4. The host says whether its device can (`RvtConfig::Clamped`).
 
+**Memory.** `terrain::EstimateRvtMemory(config)` returns what a set of settings allocates, in bytes by resource group, without
+making anything. It sums the descriptions the module makes its resources from, so the two cannot differ. It clamps the config as
+`RvtConfig::Clamped(true)` does; for a device without BC writes, give it a config clamped for that device or with `compression`
+off. A heap's alignment and a texture's padding come on top.
+
+`RvtConfig`'s defaults suit a first host: one landscape around one camera.
+
+| Group | Defaults | Without compression | Grows with |
+|---|---|---|---|
+| `atlas` | 203.2 MiB | 569.0 MiB | `atlasPagesWide` x `atlasPagesHigh` x `atlasPoolCount`, and the tile side squared |
+| `pageTable` | 52.0 MiB | 52.0 MiB | `maxTerrainSets` x `maxClipLevels` x `clipPageTableResolution` squared (104 bytes an entry) |
+| `physicalPages` | 0.2 MiB | 0.2 MiB | the atlas's pages |
+| `fixed` | under 0.1 MiB | under 0.1 MiB | hardly at all |
+| `scratch` | 13.5 MiB | 0 | `maxGeneratedPagesPerFrame`; transient, so it can share memory with a graph's other resources |
+| `Total()` | 268.9 MiB | 621.2 MiB | |
+
+- The atlas is 48 x 48 pages of 128 texels, one slice. Enlarge it if pages are still being baked with the camera at rest
+  (`generatedPages` and `allocationFailures` in `Terrain::RvtStats`, with `telemetry`). `atlasPagesWide = 0` takes as many pages
+  as fit a 16384-texel side; with both sides so, the atlas is 1.24 GiB compressed and 3.5 GiB not.
+- `maxTerrainSets` is 2: the sets that can have pages at once. Samples of a set past it evaluate the material directly. A host
+  with one terrain can use 1 and save 26 MiB.
+- `maxClipLevels` is 16, two more than the 14 in use (`mipCount`), so a host can raise `mipCount` a little each frame without
+  making the resources again. Every level costs 1.6 MiB a set.
+- `maxGeneratedPagesPerFrame` is 64. A larger budget fills the view sooner after a cut and costs 0.21 MiB of scratch a page:
+  1024 pages take 217 MiB.
+
 **Displacement.** The geometric-height samplers read RVT height pages but never request them. Material evaluation of the same
 surface requests them. A displaced surface that is never shaded falls back to direct height.
 
@@ -176,7 +203,12 @@ It builds as a subdirectory of a host that already has `OpenRenderGraph::OpenRen
 `ORGModuleServices::ORGModuleServices`, or on its own:
 
 ```powershell
-cmake -S . -B build -DORGTERRAIN_OPENRENDERGRAPH_DIR=<OpenRenderGraph> -DORGTERRAIN_MODULE_SERVICES_DIR=<ORGModuleServices>
+cmake -S . -B build -DORG_MODULE_SERVICES_DIR=<ORGModuleServices> -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake
 ```
 
-The defaults are `external/OpenRenderGraph` and `external/ORGModuleServices`.
+OpenRenderGraph, BasicRHI, BasicTelemetry and tree-sitter-hlsl are looked for beside ORGModuleServices. When they are elsewhere, name them with
+`ORG_OPENRENDERGRAPH_DIR`, `ORG_BASICRHI_DIR`, `ORG_BASIC_TELEMETRY_DIR` and `ORG_MODULE_SERVICES_TREE_SITTER_HLSL_DIR`. These variables are the same
+for every ORG module, and work in a host's build too. All of them are at `https://github.com/panthuncia/<name>`. Their packages, as vcpkg names them: spdlog,
+flecs, boost-container-hash, directxmath, directx-headers, vulkan-headers (also with the Vulkan backend off), tracy, tbb and tree-sitter.
+
+`ORGTERRAIN_BUILD_TESTS` builds the tests: on by default on its own, off in a host.

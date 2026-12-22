@@ -36,6 +36,8 @@ constexpr uint32_t kMaxDispatchGroupsX = 65535u;
 constexpr uint32_t kMaxAtlasTextureSide = 16384u;
 constexpr const char* kUsageHint = "Terrain RVT";
 
+constexpr uint32_t kFrameBufferBytes = (sizeof(gpu::TerrainFrameConstants) + 255u) & ~255u;
+
 struct DispatchArguments { uint32_t x, y, z; };
 
 uint32_t FloatBits(float value) {
@@ -44,93 +46,142 @@ uint32_t FloatBits(float value) {
     return bits;
 }
 
-// ---- Resources.
+// ---- Resources. What each one is comes from these descriptions, which both the resources and EstimateRvtMemory are made from.
 
-std::shared_ptr<org::Buffer> MakeBuffer(uint32_t elements, uint32_t stride, const char* name, bool indirectArguments = false) {
-    auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, elements, stride, true, indirectArguments, false, rhi::HeapType::DeviceLocal);
+struct BufferDesc {
+    std::string_view name;
+    const char* debugName;
+    uint32_t elements;
+    size_t stride;
+    uint64_t RvtMemoryEstimate::* group;
+    bool indirectArguments = false;
+
+    uint64_t Bytes() const { return uint64_t(elements) * stride; }
+};
+
+// The RVT's persistent buffers.
+std::array<BufferDesc, 13> RvtBufferDescs(const RvtConfig& config) {
+    using Group = RvtMemoryEstimate;
+    const uint32_t entries = config.MaxPageTableEntries();
+    const uint32_t physicalPages = config.MaxPhysicalPages();
+    return { {
+        { res::RvtInfo, "TerrainRvt::Info", 1, sizeof(gpu::TerrainRvtInfo), &Group::fixed },
+        { res::RvtClipInfos, "TerrainRvt::ClipInfos", config.MaxClipInfoCount(), sizeof(gpu::TerrainRvtClipInfo), &Group::fixed },
+        { res::RvtPageTable, "TerrainRvt::PageTable", entries, sizeof(uint32_t), &Group::pageTable },
+        { res::RvtPageKeys, "TerrainRvt::PageKeys", entries, sizeof(gpu::TerrainRvtPageTag), &Group::pageTable },
+        { res::RvtPhysicalPageOwner, "TerrainRvt::PhysicalPageOwner", physicalPages, sizeof(uint32_t) * 4u, &Group::physicalPages },
+        { res::RvtPhysicalPageAtlas, "TerrainRvt::PhysicalPageAtlas", physicalPages, sizeof(gpu::TerrainRvtPhysicalPageAtlasInfo), &Group::physicalPages },
+        { res::RvtHeightResidentCache, "TerrainRvt::HeightResidentCache", entries, sizeof(gpu::TerrainRvtHeightResidentCacheEntry), &Group::pageTable },
+        { res::RvtRequestMasks, "TerrainRvt::RequestMasks", entries, sizeof(uint32_t), &Group::pageTable },
+        { res::RvtRequestList, "TerrainRvt::RequestList", entries, sizeof(gpu::TerrainRvtPageRequest), &Group::pageTable },
+        { res::RvtCounters, "TerrainRvt::Counters", gpu::TERRAIN_RVT_COUNTER_COUNT, sizeof(uint32_t), &Group::fixed },
+        { res::RvtGenerationList, "TerrainRvt::GenerationList", physicalPages, sizeof(gpu::TerrainRvtGenerationRequest), &Group::physicalPages },
+        { res::RvtStats, "TerrainRvt::Stats", 1, sizeof(gpu::TerrainRvtStats), &Group::fixed },
+        { res::RvtGenerateDispatchArgs, "TerrainRvt::GenerateDispatchArgs", 1, sizeof(DispatchArguments), &Group::fixed, true },
+    } };
+}
+
+constexpr BufferDesc kEncodeDispatchArgs{ res::RvtEncodeDispatchArgs, "TerrainRvt::EncodeDispatchArgs", 1, sizeof(DispatchArguments),
+    &RvtMemoryEstimate::scratch, true };
+
+// Compression scratch: a tile per page of the per-frame budget, written by the bake and read by the encoder in the same
+// frame. A uint per texel: albedo and material as RGBA8, the normal's xy as two 16-bit values (for BC5's endpoint fit).
+std::array<BufferDesc, 3> ScratchBufferDescs(const RvtConfig& config) {
+    const uint32_t texels = config.TileSide() * config.TileSide() * config.maxGeneratedPagesPerFrame;
+    constexpr auto group = &RvtMemoryEstimate::scratch;
+    return { {
+        { res::RvtScratchAlbedo, "TerrainRvt::ScratchAlbedo", texels, sizeof(uint32_t), group },
+        { res::RvtScratchNormal, "TerrainRvt::ScratchNormal", texels, sizeof(uint32_t), group },
+        { res::RvtScratchMaterial, "TerrainRvt::ScratchMaterial", texels, sizeof(uint32_t), group },
+    } };
+}
+
+// compressedFormat: the block-compressed format, used with compression. Its UAV is one R32G32B32A32_UINT texel per block,
+// which TerrainRvtEncodePagesCS writes; readers sample the compressed format.
+struct AtlasDesc {
+    std::string_view name;
+    const char* debugName;
+    rhi::Format format;
+    uint32_t channels;
+    rhi::Format compressedFormat = rhi::Format::Unknown;
+
+    bool Compressed(const RvtConfig& config) const { return config.compression && compressedFormat != rhi::Format::Unknown; }
+    uint64_t Bytes(const RvtConfig& config) const {
+        const rhi::BlockInfo block = rhi::GetBlockInfo(Compressed(config) ? compressedFormat : format);
+        return uint64_t(config.atlasPagesWide * config.TileSide() / block.blockWidth) * (config.atlasPagesHigh * config.TileSide() / block.blockHeight)
+            * config.atlasPoolCount * block.bytesPerBlock;
+    }
+};
+
+constexpr std::array<AtlasDesc, 4> kAtlasDescs{ {
+    { res::RvtHeightAtlas, "TerrainRvt::HeightAtlas", rhi::Format::R16_Float, 1 },
+    { res::RvtAlbedoAtlas, "TerrainRvt::AlbedoAtlas", rhi::Format::R8G8B8A8_UNorm, 4, rhi::Format::BC7_UNorm },
+    // A [0,1]-packed tangent normal (w unused): 10 bits per channel match FP16 over that range at half the size. Compressed,
+    // only its xy (BC5): readers rebuild z (TerrainRvtDecodeNormal).
+    { res::RvtNormalAtlas, "TerrainRvt::NormalAtlas", rhi::Format::R10G10B10A2_UNorm, 4, rhi::Format::BC5_UNorm },
+    { res::RvtMaterialAtlas, "TerrainRvt::MaterialAtlas", rhi::Format::R8G8B8A8_UNorm, 4, rhi::Format::BC7_UNorm },
+} };
+
+std::shared_ptr<org::Buffer> MakeBuffer(const BufferDesc& desc) {
+    auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, desc.elements, static_cast<uint32_t>(desc.stride), true,
+        desc.indirectArguments, false, rhi::HeapType::DeviceLocal);
     buffer->SetAllowAlias(false);
-    buffer->SetName(name);
+    buffer->SetName(desc.debugName);
     org::memory::SetResourceUsageHint(*buffer, kUsageHint);
     return buffer;
 }
 
 std::shared_ptr<org::Buffer> MakeFrameBuffer() {
-    constexpr uint32_t size = (sizeof(gpu::TerrainFrameConstants) + 255u) & ~255u;
-    auto buffer = org::Buffer::CreateShared(rhi::ContentLifetime::Persistent, rhi::HeapType::DeviceLocal, size, false);
+    auto buffer = org::Buffer::CreateShared(rhi::ContentLifetime::Persistent, rhi::HeapType::DeviceLocal, kFrameBufferBytes, false);
     buffer->SetName("Terrain::Frame");
     org::BufferBase::DescriptorRequirements views{};
     views.createCBV = true;
-    views.cbvDesc = { .byteOffset = 0, .byteSize = size };
+    views.cbvDesc = { .byteOffset = 0, .byteSize = kFrameBufferBytes };
     buffer->SetDescriptorRequirements(views);
     buffer->RefreshDescriptorContents();
     org::memory::SetResourceUsageHint(*buffer, "Terrain");
     return buffer;
 }
 
-// compressedFormat: the block-compressed format, used with compression. Its UAV is one R32G32B32A32_UINT texel per block,
-// which TerrainRvtEncodePagesCS writes; readers sample the compressed format.
-std::shared_ptr<org::Resource> MakeAtlas(const RvtConfig& config, const char* name, rhi::Format format, uint32_t channels,
-    rhi::Format compressedFormat = rhi::Format::Unknown) {
+std::shared_ptr<org::Resource> MakeAtlas(const RvtConfig& config, const AtlasDesc& atlas) {
     org::TextureDescription desc;
     desc.contentLifetime = rhi::ContentLifetime::Persistent; // pages stay resident
     desc.arraySize = config.atlasPoolCount;
-    desc.channels = channels;
+    desc.channels = atlas.channels;
     desc.isCubemap = false;
     desc.isArray = true;
     desc.hasSRV = true;
     desc.hasUAV = true;
     desc.hasNonShaderVisibleUAV = true;
-    desc.format = format;
-    desc.srvFormat = format;
-    desc.uavFormat = format;
+    desc.format = atlas.format;
+    desc.srvFormat = atlas.format;
+    desc.uavFormat = atlas.format;
     desc.allowAlias = false;
-    if (config.compression && compressedFormat != rhi::Format::Unknown) {
-        desc.format = compressedFormat;
-        desc.srvFormat = compressedFormat;
+    if (atlas.Compressed(config)) {
+        desc.format = atlas.compressedFormat;
+        desc.srvFormat = atlas.compressedFormat;
         desc.uavFormat = rhi::Format::R32G32B32A32_UInt;
         desc.castableFormats = { rhi::Format::R32G32B32A32_UInt };
         desc.hasNonShaderVisibleUAV = false;
     }
     desc.imageDimensions.push_back({ config.atlasPagesWide * config.TileSide(), config.atlasPagesHigh * config.TileSide(), 0, 0 });
     auto texture = org::PixelBuffer::CreateSharedUnmaterialized(desc);
-    texture->SetName(name);
+    texture->SetName(atlas.debugName);
     org::memory::SetResourceUsageHint(*texture, kUsageHint);
     return texture;
 }
 
 std::vector<std::pair<std::string, std::shared_ptr<org::Resource>>> MakeRvtResources(const RvtConfig& config) {
-    const uint32_t entries = config.MaxPageTableEntries();
-    const uint32_t physicalPages = config.MaxPhysicalPages();
     std::vector<std::pair<std::string, std::shared_ptr<org::Resource>>> out;
-    const auto add = [&](std::string_view name, std::shared_ptr<org::Resource> resource) { out.emplace_back(std::string(name), std::move(resource)); };
-    add(res::RvtInfo, MakeBuffer(1, sizeof(gpu::TerrainRvtInfo), "TerrainRvt::Info"));
-    add(res::RvtClipInfos, MakeBuffer(config.MaxClipInfoCount(), sizeof(gpu::TerrainRvtClipInfo), "TerrainRvt::ClipInfos"));
-    add(res::RvtPageTable, MakeBuffer(entries, sizeof(uint32_t), "TerrainRvt::PageTable"));
-    add(res::RvtPageKeys, MakeBuffer(entries, sizeof(gpu::TerrainRvtPageTag), "TerrainRvt::PageKeys"));
-    add(res::RvtPhysicalPageOwner, MakeBuffer(physicalPages, sizeof(uint32_t) * 4u, "TerrainRvt::PhysicalPageOwner"));
-    add(res::RvtPhysicalPageAtlas, MakeBuffer(physicalPages, sizeof(gpu::TerrainRvtPhysicalPageAtlasInfo), "TerrainRvt::PhysicalPageAtlas"));
-    add(res::RvtHeightResidentCache, MakeBuffer(entries, sizeof(gpu::TerrainRvtHeightResidentCacheEntry), "TerrainRvt::HeightResidentCache"));
-    add(res::RvtRequestMasks, MakeBuffer(entries, sizeof(uint32_t), "TerrainRvt::RequestMasks"));
-    add(res::RvtRequestList, MakeBuffer(entries, sizeof(gpu::TerrainRvtPageRequest), "TerrainRvt::RequestList"));
-    add(res::RvtCounters, MakeBuffer(gpu::TERRAIN_RVT_COUNTER_COUNT, sizeof(uint32_t), "TerrainRvt::Counters"));
-    add(res::RvtGenerationList, MakeBuffer(physicalPages, sizeof(gpu::TerrainRvtGenerationRequest), "TerrainRvt::GenerationList"));
-    add(res::RvtStats, MakeBuffer(1, sizeof(gpu::TerrainRvtStats), "TerrainRvt::Stats"));
-    add(res::RvtGenerateDispatchArgs, MakeBuffer(1, sizeof(DispatchArguments), "TerrainRvt::GenerateDispatchArgs", true));
+    for (const BufferDesc& desc : RvtBufferDescs(config)) out.emplace_back(std::string(desc.name), MakeBuffer(desc));
 
-    const uint64_t atlasTexels = uint64_t(config.atlasPagesWide * config.TileSide()) * uint64_t(config.atlasPagesHigh * config.TileSide())
-        * config.atlasPoolCount;
-    // Height R16F, then albedo, normal and material: RGBA8, R10G10B10A2 and RGBA8, or BC7, BC5 and BC7 (a byte a texel).
-    const uint64_t atlasBytes = atlasTexels * (2u + (config.compression ? 3u : 12u));
+    const RvtMemoryEstimate memory = EstimateRvtMemory(config);
+    const auto mib = [](uint64_t bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0); };
     spdlog::info("Terrain RVT atlas allocation: compressed={} pageSize={} border={} tileSide={} pages={}x{} pools={} texture={}x{} "
-        "totalAtlasBytes={} ({:.2f} MiB)", config.compression, config.pageSize, config.borderTexels, config.TileSide(),
-        config.atlasPagesWide, config.atlasPagesHigh, config.atlasPoolCount, config.atlasPagesWide * config.TileSide(),
-        config.atlasPagesHigh * config.TileSide(), atlasBytes, static_cast<double>(atlasBytes) / (1024.0 * 1024.0));
-    add(res::RvtHeightAtlas, MakeAtlas(config, "TerrainRvt::HeightAtlas", rhi::Format::R16_Float, 1));
-    add(res::RvtAlbedoAtlas, MakeAtlas(config, "TerrainRvt::AlbedoAtlas", rhi::Format::R8G8B8A8_UNorm, 4, rhi::Format::BC7_UNorm));
-    // A [0,1]-packed tangent normal (w unused): 10 bits per channel match FP16 over that range at half the size. Compressed,
-    // only its xy (BC5): readers rebuild z (TerrainRvtDecodeNormal).
-    add(res::RvtNormalAtlas, MakeAtlas(config, "TerrainRvt::NormalAtlas", rhi::Format::R10G10B10A2_UNorm, 4, rhi::Format::BC5_UNorm));
-    add(res::RvtMaterialAtlas, MakeAtlas(config, "TerrainRvt::MaterialAtlas", rhi::Format::R8G8B8A8_UNorm, 4, rhi::Format::BC7_UNorm));
+        "totalAtlasBytes={} ({:.2f} MiB) persistent={:.2f} MiB scratch={:.2f} MiB", config.compression, config.pageSize, config.borderTexels,
+        config.TileSide(), config.atlasPagesWide, config.atlasPagesHigh, config.atlasPoolCount, config.atlasPagesWide * config.TileSide(),
+        config.atlasPagesHigh * config.TileSide(), memory.atlas, mib(memory.atlas), mib(memory.Persistent()), mib(memory.scratch));
+    for (const AtlasDesc& atlas : kAtlasDescs) out.emplace_back(std::string(atlas.name), MakeAtlas(config, atlas));
     return out;
 }
 
@@ -504,22 +555,17 @@ void DeclareClearFeedback(org::PassBuilder& b) {
 
 void RegisterScratch(org::RenderGraph& graph, const RvtConfig& config) {
     if (!config.compression) return;
-    // Compression scratch: a tile per page of the per-frame budget, written by the bake and read by the encoder in the same
-    // frame. Buffers, not textures: the alias planner pools by resource class, and the frame's buffer pool has room here, where
-    // a texture would get a pool of its own. Made with every graph, never kept with the persistent resources.
-    const uint32_t scratchTexels = config.TileSide() * config.TileSide() * config.maxGeneratedPagesPerFrame;
-    const auto scratch = [&](std::string_view name, const char* debugName) {
-        auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Transient, scratchTexels, sizeof(uint32_t), true, false, false, rhi::HeapType::DeviceLocal);
+    // Buffers, not textures: the alias planner pools by resource class, and the frame's buffer pool has room here, where a
+    // texture would get a pool of its own. Made with every graph, never kept with the persistent resources.
+    for (const BufferDesc& desc : ScratchBufferDescs(config)) {
+        auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Transient, desc.elements, static_cast<uint32_t>(desc.stride), true,
+            false, false, rhi::HeapType::DeviceLocal);
         buffer->SetAllowAlias(true);
-        buffer->SetName(debugName);
+        buffer->SetName(desc.debugName);
         org::memory::SetResourceUsageHint(*buffer, "Terrain RVT compression scratch");
-        graph.RegisterResource(name, buffer);
-    };
-    // A uint per texel: albedo and material as RGBA8, the normal's xy as two 16-bit values (for BC5's endpoint fit).
-    scratch(res::RvtScratchAlbedo, "TerrainRvt::ScratchAlbedo");
-    scratch(res::RvtScratchNormal, "TerrainRvt::ScratchNormal");
-    scratch(res::RvtScratchMaterial, "TerrainRvt::ScratchMaterial");
-    graph.RegisterResource(res::RvtEncodeDispatchArgs, MakeBuffer(1, sizeof(DispatchArguments), "TerrainRvt::EncodeDispatchArgs", true));
+        graph.RegisterResource(desc.name, buffer);
+    }
+    graph.RegisterResource(kEncodeDispatchArgs.name, MakeBuffer(kEncodeDispatchArgs));
 }
 
 // ---- The extension.
@@ -609,6 +655,20 @@ bool RvtConfig::SameShape(const RvtConfig& o) const {
     return pageSize == o.pageSize && borderTexels == o.borderTexels && atlasPagesWide == o.atlasPagesWide && atlasPagesHigh == o.atlasPagesHigh
         && atlasPoolCount == o.atlasPoolCount && clipPageTableResolution == o.clipPageTableResolution && maxTerrainSets == o.maxTerrainSets
         && maxClipLevels == o.maxClipLevels && compression == o.compression;
+}
+
+RvtMemoryEstimate EstimateRvtMemory(const RvtConfig& config) {
+    // Clamping a clamped config changes nothing, so this also takes the config a host already runs.
+    const RvtConfig c = config.Clamped(true);
+    RvtMemoryEstimate memory;
+    memory.fixed = kFrameBufferBytes;
+    for (const AtlasDesc& atlas : kAtlasDescs) memory.atlas += atlas.Bytes(c);
+    for (const BufferDesc& desc : RvtBufferDescs(c)) memory.*desc.group += desc.Bytes();
+    if (c.compression) {
+        for (const BufferDesc& desc : ScratchBufferDescs(c)) memory.*desc.group += desc.Bytes();
+        memory.*kEncodeDispatchArgs.group += kEncodeDispatchArgs.Bytes();
+    }
+    return memory;
 }
 
 void EnsurePersistent(Persistent& persistent, const RvtConfig& config, bool rvt) {

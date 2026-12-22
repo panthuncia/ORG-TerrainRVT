@@ -103,16 +103,21 @@ inline constexpr std::string_view kRvtResourcePrefix = "Terrain::Rvt";
 // The RVT's settings. The shape fields size its resources (all but the bake's budget, which sizes each build's scratch): a change of
 // them makes the resources again (EnsurePersistent) and needs a graph build. The passes take the shape from Options::rvtConfig;
 // the per-frame fields come from each Frame.
+//
+// The defaults are a first host's: one landscape around one camera, about 256 MiB with compression and about 620 MiB without
+// (EstimateRvtMemory gives any settings' cost). The atlas is most of it, and the page table grows with the sets and the clip
+// levels whether or not they are used. Too small an atlas or too few sets costs time, not correctness: a sampler that finds no
+// page, and a set past maxTerrainSets, evaluate the material directly.
 struct RvtConfig {
     // Shape.
     uint32_t pageSize = 128;                  // texels a page side (16 to 512)
     uint32_t borderTexels = 4;                // filtering border each side (at most 16)
-    uint32_t atlasPagesWide = 0;              // physical pages an atlas side; 0: as many as fit 16384 texels
-    uint32_t atlasPagesHigh = 0;
+    uint32_t atlasPagesWide = 48;             // physical pages an atlas side; 0: as many as fit 16384 texels (1.2 GiB, compressed)
+    uint32_t atlasPagesHigh = 48;
     uint32_t atlasPoolCount = 1;              // atlas array slices (1 to 8)
     uint32_t clipPageTableResolution = 128;   // page table side per clip level (16 to 512)
-    uint32_t maxTerrainSets = 8;              // 1 to 16
-    uint32_t maxClipLevels = 24;              // 1 to 24
+    uint32_t maxTerrainSets = 2;              // 1 to 16
+    uint32_t maxClipLevels = 16;              // 1 to 24, and at least mipCount
     uint32_t maxGeneratedPagesPerFrame = 64;  // the bake's budget a frame (at most 2048, at most the physical pages)
     bool compression = true;                  // BC7 albedo and material, BC5 normal (where the host's device writes BC blocks through a UINT view, and a tile side multiple of 4)
     // Per frame.
@@ -132,6 +137,23 @@ struct RvtConfig {
     // Equal fields that size the persistent resources (the shape but the bake's budget).
     bool SameShape(const RvtConfig& other) const;
 };
+
+// The GPU memory a set of RVT settings takes, in bytes by resource group. The sizes come from the descriptions the module makes
+// its resources from. They are the resources' own: a heap's alignment and a texture's padding add a little.
+struct RvtMemoryEstimate {
+    uint64_t atlas = 0;         // the page textures: height, albedo, normal and material
+    uint64_t pageTable = 0;     // a row per page table entry: the table, keys, height cache, request masks and request list
+    uint64_t physicalPages = 0; // a row per atlas page: owners, atlas places and the generation list
+    uint64_t fixed = 0;         // the frame constants, clip levels, counters, statistics and dispatch arguments
+    uint64_t scratch = 0;       // with compression, a graph's bake tiles: they may share memory with its other transient resources
+
+    uint64_t Persistent() const { return atlas + pageTable + physicalPages + fixed; } // what outlives a graph
+    uint64_t Total() const { return Persistent() + scratch; }
+};
+
+// What the module will allocate for config, clamped as RvtConfig::Clamped does for a device that supports compression: give it
+// a config already clamped for the device, or with compression off, to size a device that does not. It makes no resources.
+RvtMemoryEstimate EstimateRvtMemory(const RvtConfig& config);
 
 // What the module reads of the host each frame: the host makes one per frame, when it makes the frame's host data, and carries it there
 // (ORGModuleServices/Modules/HostFrame.h: its IHostExecutionData answers Get<std::shared_ptr<const org::terrain::Frame>>()).

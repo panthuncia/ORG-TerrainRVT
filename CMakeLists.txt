@@ -9,16 +9,21 @@ cmake_minimum_required(VERSION 3.21)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(ORGTerrain LANGUAGES C CXX)
     enable_testing()
-    # Standalone, OpenRenderGraph and ORGModuleServices come from source trees.
-    set(ORGTERRAIN_OPENRENDERGRAPH_DIR "${CMAKE_CURRENT_LIST_DIR}/external/OpenRenderGraph" CACHE PATH "OpenRenderGraph source tree")
-    set(ORGTERRAIN_MODULE_SERVICES_DIR "${CMAKE_CURRENT_LIST_DIR}/external/ORGModuleServices" CACHE PATH "ORGModuleServices source tree")
-    if(NOT TARGET OpenRenderGraph::OpenRenderGraph)
-        add_subdirectory("${ORGTERRAIN_OPENRENDERGRAPH_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/_deps/OpenRenderGraph")
-    endif()
-    if(NOT TARGET ORGModuleServices::ORGModuleServices)
-        add_subdirectory("${ORGTERRAIN_MODULE_SERVICES_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/_deps/ORGModuleServices")
-    endif()
 endif()
+
+# OpenRenderGraph and ORGModuleServices: the host's targets, or the source trees ORG_OPENRENDERGRAPH_DIR and ORG_MODULE_SERVICES_DIR
+# name (the same two variables for every ORG module).
+if(NOT TARGET ORGModuleServices::ORGModuleServices)
+    set(ORG_MODULE_SERVICES_DIR "" CACHE PATH "ORGModuleServices source tree")
+    if(NOT EXISTS "${ORG_MODULE_SERVICES_DIR}/cmake/OrgModule.cmake")
+        message(FATAL_ERROR "ORGTerrain needs ORGModuleServices, and there is no target ORGModuleServices::ORGModuleServices. Either add "
+            "OpenRenderGraph and ORGModuleServices to the build before ORGTerrain, or set ORG_MODULE_SERVICES_DIR to its source tree "
+            "(https://github.com/panthuncia/ORGModuleServices); it is \"${ORG_MODULE_SERVICES_DIR}\".")
+    endif()
+    set(ORG_MODULE_SERVICES_CMAKE_DIR "${ORG_MODULE_SERVICES_DIR}/cmake")
+endif()
+include("${ORG_MODULE_SERVICES_CMAKE_DIR}/OrgModule.cmake")
+org_module_dependencies(ORGTerrain)
 
 add_library(ORGTerrain STATIC
     include/ORGTerrainRVT/Terrain.h
@@ -58,29 +63,23 @@ set(TERRAIN_SHADER_INCLUDE_FILES
     "${CMAKE_CURRENT_LIST_DIR}/include/ORGTerrainRVT/TerrainGpuTypes.h")
 target_sources(ORGTerrain PRIVATE ${TERRAIN_SHADER_FILES} ${TERRAIN_SHADER_INCLUDE_FILES})
 set_source_files_properties(${TERRAIN_SHADER_FILES} ${TERRAIN_SHADER_INCLUDE_FILES} PROPERTIES HEADER_FILE_ONLY ON)
-# Global properties, because hosts call terrain_stage_module_shaders from their own directories.
-set_property(GLOBAL PROPERTY TERRAIN_SHADER_FILES ${TERRAIN_SHADER_FILES})
-set_property(GLOBAL PROPERTY TERRAIN_SHADER_INCLUDE_FILES ${TERRAIN_SHADER_INCLUDE_FILES})
+org_module_shader_files(Terrain "" ${TERRAIN_SHADER_FILES})
+org_module_shader_files(Terrain "include" ${TERRAIN_SHADER_INCLUDE_FILES})
 
 # terrain_stage_module_shaders(<target> <stage dir>): stages the shaders into <stage dir> before <target> builds.
 function(terrain_stage_module_shaders target stage_dir)
-    get_property(TERRAIN_SHADER_FILES GLOBAL PROPERTY TERRAIN_SHADER_FILES)
-    get_property(TERRAIN_SHADER_INCLUDE_FILES GLOBAL PROPERTY TERRAIN_SHADER_INCLUDE_FILES)
-    string(MAKE_C_IDENTIFIER "${target}" _id)
-    set(_stamp "${CMAKE_CURRENT_BINARY_DIR}/${_id}_TerrainShaders.stamp")
-    add_custom_command(
-        OUTPUT "${_stamp}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${stage_dir}/include"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${TERRAIN_SHADER_FILES} "${stage_dir}"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${TERRAIN_SHADER_INCLUDE_FILES} "${stage_dir}/include"
-        COMMAND "${CMAKE_COMMAND}" -E touch "${_stamp}"
-        DEPENDS ${TERRAIN_SHADER_FILES} ${TERRAIN_SHADER_INCLUDE_FILES}
-        COMMENT "Staging the terrain module's shaders for ${target}"
-        VERBATIM)
-    add_custom_target(${_id}_TerrainShaders DEPENDS "${_stamp}")
-    add_dependencies(${target} ${_id}_TerrainShaders)
+    org_module_stage_shaders(Terrain "${target}" "${stage_dir}")
 endfunction()
 
-# The boundary: nothing here includes a host's headers or names a host resource.
-add_test(NAME TerrainModuleBoundaryAudit
-    COMMAND "${CMAKE_COMMAND}" "-DTERRAIN_MODULE_ROOT=${CMAKE_CURRENT_SOURCE_DIR}" -P "${CMAKE_CURRENT_LIST_DIR}/cmake/TerrainModuleBoundaryAudit.cmake")
+# The boundary: nothing here includes a host's or another module's headers, or names a host resource.
+org_module_switch(ORGTERRAIN_BUILD_TESTS "Build ORGTerrain's tests")
+if(ORGTERRAIN_BUILD_TESTS)
+    # The memory estimate against sizes worked by hand. It makes no device, but links the D3D12 backend the module does.
+    add_executable(TerrainMemoryTests tests/TerrainMemoryTests.cpp)
+    set_target_properties(TerrainMemoryTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+    target_compile_definitions(TerrainMemoryTests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(TerrainMemoryTests PRIVATE ORGTerrain::Terrain)
+    org_module_device_executable(TerrainMemoryTests)
+    add_test(NAME TerrainMemoryTests COMMAND TerrainMemoryTests)
+    org_module_boundary_audit(TerrainModuleBoundaryAudit INCLUDE_PREFIX ORGTerrainRVT/ SHADER_PREFIXES TerrainShaders/ ORGModuleServices/ TerrainHost/terrain_)
+endif()
