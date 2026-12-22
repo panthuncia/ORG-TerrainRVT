@@ -36,27 +36,9 @@ uint TerrainRvtInfoMaxClipInfos() { return UintRootConstant13; }
 uint TerrainRvtInfoMaxGeneratedPagesPerFrame() { return UintRootConstant14; }
 float TerrainRvtInfoMipOffset() { return asfloat(UintRootConstant15); }
 
-[shader("compute")]
-[numthreads(64, 1, 1)]
-void TerrainRvtFrameResetCS(uint3 tid : SV_DispatchThreadID)
+// What this frame's passes read as Terrain::RvtInfo: the root constants and the content the pages are baked for.
+TerrainRvtInfo TerrainRvtFrameInfo(uint contentRevision)
 {
-    RWStructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtInfo)];
-    RWStructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtClipInfos)];
-    RWStructuredBuffer<uint> pageTable = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPageTable)];
-    RWStructuredBuffer<TerrainRvtPageTag> pageTags = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPageKeys)];
-    RWStructuredBuffer<uint4> physicalPageOwner = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPhysicalPageOwner)];
-    RWStructuredBuffer<TerrainRvtPhysicalPageAtlasInfo> physicalPageAtlas =
-        ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPhysicalPageAtlas)];
-    RWStructuredBuffer<uint> requestMasks = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtRequestMasks)];
-    RWStructuredBuffer<uint> counters = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtCounters)];
-    StructuredBuffer<TerrainSetInfo> terrainSets = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Sets)];
-    ConstantBuffer<TerrainFrameConstants> terrainFrame = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Frame)];
-
-    const TerrainRvtInfo previousInfo = infoBuffer[0];
-    // A content change (another terrain, other layers, settings the bake reads) starts over as on first use: every page is
-    // dropped and every physical page freed.
-    const bool initialized = (previousInfo.flags & TERRAIN_RVT_INFO_INITIALIZED) != 0u &&
-        previousInfo.contentRevision == terrainFrame.contentRevision;
     TerrainRvtInfo info;
     info.pageSize = max(TerrainRvtInfoPageSize(), 1u);
     info.borderTexels = TerrainRvtInfoBorderTexels();
@@ -78,13 +60,39 @@ void TerrainRvtFrameResetCS(uint3 tid : SV_DispatchThreadID)
     info.maxGeneratedPagesPerFrame = max(TerrainRvtInfoMaxGeneratedPagesPerFrame(), 1u);
     info.mipOffset = TerrainRvtInfoMipOffset();
     info.mipCount = min(max(info.mipCount, 1u), info.maxClipLevels);
-    info.contentRevision = terrainFrame.contentRevision;
+    info.contentRevision = contentRevision;
+    return info;
+}
+
+// Terrain::RvtInfo still holds what the previous frame ran with here, and every thread decides from it whether the pages carry
+// over. It is only read: TerrainRvtPublishInfoCS writes this frame's once this dispatch is done.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void TerrainRvtFrameResetCS(uint3 tid : SV_DispatchThreadID)
+{
+    RWStructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtInfo)];
+    RWStructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtClipInfos)];
+    RWStructuredBuffer<uint> pageTable = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPageTable)];
+    RWStructuredBuffer<TerrainRvtPageTag> pageTags = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPageKeys)];
+    RWStructuredBuffer<uint4> physicalPageOwner = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPhysicalPageOwner)];
+    RWStructuredBuffer<TerrainRvtPhysicalPageAtlasInfo> physicalPageAtlas =
+        ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtPhysicalPageAtlas)];
+    RWStructuredBuffer<uint> requestMasks = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtRequestMasks)];
+    RWStructuredBuffer<uint> counters = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtCounters)];
+    StructuredBuffer<TerrainSetInfo> terrainSets = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Sets)];
+    ConstantBuffer<TerrainFrameConstants> terrainFrame = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Frame)];
+
+    const TerrainRvtInfo previousInfo = infoBuffer[0];
+    // A content change (another terrain, other layers, settings the bake reads) starts over as on first use: every page is
+    // dropped and every physical page freed.
+    const bool initialized = (previousInfo.flags & TERRAIN_RVT_INFO_INITIALIZED) != 0u &&
+        previousInfo.contentRevision == terrainFrame.contentRevision;
+    const TerrainRvtInfo info = TerrainRvtFrameInfo(terrainFrame.contentRevision);
 
     const uint linearThreadIndex = tid.x + tid.y * TERRAIN_RVT_MAX_DISPATCH_GROUPS_X * 64u;
 
     if (linearThreadIndex == 0u)
     {
-        infoBuffer[0] = info;
         counters[TERRAIN_RVT_COUNTER_GENERATION_COUNT] = 0u;
         if (!initialized)
         {
@@ -289,6 +297,16 @@ void TerrainRvtFrameResetCS(uint3 tid : SV_DispatchThreadID)
             pageTags[linearThreadIndex] = (TerrainRvtPageTag)0;
         }
     }
+}
+
+// Runs after TerrainRvtFrameResetCS, with its root constants (the frame reset pass).
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void TerrainRvtPublishInfoCS()
+{
+    RWStructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtInfo)];
+    ConstantBuffer<TerrainFrameConstants> terrainFrame = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::Frame)];
+    infoBuffer[0] = TerrainRvtFrameInfo(terrainFrame.contentRevision);
 }
 
 [shader("compute")]

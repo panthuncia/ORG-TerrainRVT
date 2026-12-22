@@ -124,7 +124,7 @@ The passes run in this order at the insert point:
 | Pass | What it does |
 |---|---|
 | `TerrainFramePass` | Uploads `terrain::res::Frame`. It always runs, with or without the RVT. |
-| `TerrainRvtFrameResetPass` | Lays out the clip levels around the camera. It frees every page when uninitialized or when the content revision changed. |
+| `TerrainRvtFrameResetPass` | Lays out the clip levels around the camera. It frees every page when uninitialized or when the content revision changed: every thread decides that from the last frame's info, and a second dispatch then publishes this frame's. |
 | `TerrainRvtResolveMaterialRequestsPass` | Turns last frame's sampler requests into page allocations. Re-requests stale pages (see below). |
 | `TerrainRvtBuildMaterialGenerateDispatchArgsPass` | Builds the bake's indirect arguments, capped at `maxGeneratedPagesPerFrame`. |
 | `TerrainRvtGenerateMaterialPagesPass` | Bakes each allocated page by evaluating the layered material over it: height, albedo, normal and material. |

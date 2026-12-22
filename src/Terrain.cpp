@@ -259,18 +259,25 @@ struct FrameResetFrame {
     bool operator==(const FrameResetFrame&) const = default;
 };
 
-class FrameResetPass final : public org::TypedRenderGraphPass<FrameResetPass, FrameResetFrame, PipelineBindings> {
+struct FrameResetBindings {
+    org::modules::ModulePipeline reset, publishInfo;
+};
+
+// Drops what no longer holds, then publishes the frame's RvtInfo: the reset compares it with the previous frame's in every
+// thread, so it cannot replace it itself.
+class FrameResetPass final : public org::TypedRenderGraphPass<FrameResetPass, FrameResetFrame, FrameResetBindings> {
 public:
     explicit FrameResetPass(std::shared_ptr<const Shared> shared) : m_shared(std::move(shared)) {}
 
-    PipelineBindings Declare(org::PassBuilder& b) {
+    FrameResetBindings Declare(org::PassBuilder& b) {
         b.PreferQueue(org::QueueKind::Compute).AutomaticQueueAssignment();
         b.UnorderedAccess(res::RvtInfo, res::RvtClipInfos, res::RvtPageTable, res::RvtPageKeys, res::RvtPhysicalPageOwner,
             res::RvtPhysicalPageAtlas, res::RvtRequestMasks, res::RvtCounters, res::RvtStats);
         b.ShaderResource(res::Sets);
         b.ConstantBuffer(res::Frame);
-        m_pipeline = m_shared->Declare(L"TerrainRvt.hlsl", L"TerrainRvtFrameResetCS", "TerrainRvt.FrameReset.PSO");
-        return { m_pipeline };
+        m_bindings = { m_shared->Declare(L"TerrainRvt.hlsl", L"TerrainRvtFrameResetCS", "TerrainRvt.FrameReset.PSO"),
+                       m_shared->Declare(L"TerrainRvt.hlsl", L"TerrainRvtPublishInfoCS", "TerrainRvt.PublishInfo.PSO") };
+        return m_bindings;
     }
     void TakeFrameValues(const org::UpdateExecutionContext& execution) override {
         const RvtConfig config = m_shared->Config(execution.hostData);
@@ -279,18 +286,21 @@ public:
         m_taken.dispatch = DispatchForItems(config.MaxPageTableEntries(), 64u);
     }
     void Revision(std::vector<uint64_t>& out) const {
-        org::modules::AppendPipelineRevision(out, m_pipeline);
+        org::modules::AppendPipelineRevision(out, m_bindings.reset);
+        org::modules::AppendPipelineRevision(out, m_bindings.publishInfo);
         org::modules::AppendRevisionRows(out, m_taken.constants.data(), m_taken.constants.size());
         AppendRevision(out, m_taken.dispatch);
     }
-    FrameResetFrame Prepare(const PipelineBindings&, const org::PassPrepareContext&) const { return m_taken; }
-    static void Record(const PipelineBindings& bindings, const FrameResetFrame& frame, org::PassRecordContext& context) {
-        org::modules::record::DispatchCompute(context, bindings.pipeline, frame.constants, frame.dispatch.groupsX, frame.dispatch.groupsY);
+    FrameResetFrame Prepare(const FrameResetBindings&, const org::PassPrepareContext&) const { return m_taken; }
+    static void Record(const FrameResetBindings& bindings, const FrameResetFrame& frame, org::PassRecordContext& context) {
+        org::modules::record::DispatchCompute(context, bindings.reset, frame.constants, frame.dispatch.groupsX, frame.dispatch.groupsY);
+        context.UavBarrier();
+        org::modules::record::DispatchCompute(context, bindings.publishInfo, frame.constants, 1u, 1u);
     }
 
 private:
     std::shared_ptr<const Shared> m_shared;
-    org::modules::ModulePipeline m_pipeline;
+    FrameResetBindings m_bindings;
     FrameResetFrame m_taken{};
 };
 
