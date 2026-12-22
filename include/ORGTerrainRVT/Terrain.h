@@ -5,7 +5,7 @@
 // residency, page baking, BC7/BC5 compression and a height cache), all on the GPU.
 //
 // The module owns the material's evaluation and the RVT. The host owns what the terrain is and how a surface is lit:
-//   - it publishes the material rows (gpu::TerrainSetInfo ... and the weight blocks, Terrain/TerrainGpuTypes.h) under res::Sets
+//   - it publishes the material rows (gpu::TerrainSetInfo ... and the weight blocks, ORGTerrainRVT/TerrainGpuTypes.h) under res::Sets
 //     ... res::WeightBlocks, with its own texture and sampler descriptors in the layers;
 //   - it implements terrain.textures (TerrainHost/terrain_textures.hlsli: its streamed textures, TerrainShaders/include/terrainTextures.hlsli);
 //   - it posts a Frame each frame (the camera, the switches the material reads, the RVT's settings);
@@ -28,12 +28,12 @@
 
 #include "Render/RenderGraph/RenderGraphExtension.h"
 
-#include <Terrain/TerrainGpuTypes.h>
+#include <ORGTerrainRVT/TerrainGpuTypes.h>
 
 namespace org { class RenderGraph; class RenderPassBuilder; using PassBuilder = RenderPassBuilder; class Buffer; class Resource; struct IHostExecutionData; }
 namespace org::modules { class IModuleHost; }
 
-namespace terrain {
+namespace org::terrain {
 
 // The prefix the module's shaders are named and included under: its shader root.
 inline constexpr std::string_view kShaderPrefix = "TerrainShaders/";
@@ -134,7 +134,7 @@ struct RvtConfig {
 };
 
 // What the module reads of the host each frame: the host makes one per frame, when it makes the frame's host data, and carries it there
-// (ORGModuleServices/Modules/HostFrame.h: its IHostExecutionData answers Get<std::shared_ptr<const terrain::Frame>>()).
+// (ORGModuleServices/Modules/HostFrame.h: its IHostExecutionData answers Get<std::shared_ptr<const org::terrain::Frame>>()).
 struct Frame {
     gpu::TerrainFrameConstants constants{};   // uploaded as res::Frame (rvtEnabled: the host's switch; the module clears it without the RVT;
                                               // contentRevision: the module's, from the field below)
@@ -221,4 +221,4 @@ struct Options {
 // arguments, the bake, the encoding (with compression), finalization, the height resident cache and the request clear.
 std::unique_ptr<org::IRenderGraphExtension> MakeExtension(Options options);
 
-} // namespace terrain
+} // namespace org::terrain

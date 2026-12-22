@@ -1,7 +1,7 @@
 # ORGTerrain: terrain texturing for OpenRenderGraph hosts (a data-driven layered splat material and its runtime virtual
 # texture). It builds as a subdirectory of a host (BasicRenderer adds it) or on its own.
 #
-# Target ORGTerrain::Terrain: terrain::MakeExtension (Terrain/Terrain.h) adds the frame's upload and the RVT's passes. Its C++
+# Target ORGTerrain::Terrain: terrain::MakeExtension (ORGTerrainRVT/Terrain.h) adds the frame's upload and the RVT's passes. Its C++
 # includes OpenRenderGraph, ORGModuleServices and its own headers; its shaders include each other, the module ABI
 # (ORGModuleServices/) and the host's texture interface implementation (TerrainHost/terrain_textures.hlsli, on the host's include path).
 cmake_minimum_required(VERSION 3.21)
@@ -21,8 +21,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 add_library(ORGTerrain STATIC
-    include/Terrain/Terrain.h
-    include/Terrain/TerrainGpuTypes.h
+    include/ORGTerrainRVT/Terrain.h
+    include/ORGTerrainRVT/TerrainGpuTypes.h
     src/Terrain.cpp)
 add_library(ORGTerrain::Terrain ALIAS ORGTerrain)
 set_target_properties(ORGTerrain PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
@@ -55,7 +55,7 @@ set(TERRAIN_SHADER_INCLUDE_FILES
     "${CMAKE_CURRENT_LIST_DIR}/shaders/include/terrainParallax.hlsli"
     "${CMAKE_CURRENT_LIST_DIR}/shaders/include/terrainRvtCommon.hlsli"
     "${CMAKE_CURRENT_LIST_DIR}/shaders/include/terrainTextures.hlsli"
-    "${CMAKE_CURRENT_LIST_DIR}/include/Terrain/TerrainGpuTypes.h")
+    "${CMAKE_CURRENT_LIST_DIR}/include/ORGTerrainRVT/TerrainGpuTypes.h")
 target_sources(ORGTerrain PRIVATE ${TERRAIN_SHADER_FILES} ${TERRAIN_SHADER_INCLUDE_FILES})
 set_source_files_properties(${TERRAIN_SHADER_FILES} ${TERRAIN_SHADER_INCLUDE_FILES} PROPERTIES HEADER_FILE_ONLY ON)
 # Global properties, because hosts call terrain_stage_module_shaders from their own directories.

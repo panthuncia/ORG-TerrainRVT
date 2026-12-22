@@ -1,4 +1,4 @@
-#include <Terrain/Terrain.h>
+#include <ORGTerrainRVT/Terrain.h>
 
 #include <algorithm>
 #include <array>
@@ -26,7 +26,7 @@
 #include "Resources/PixelBuffer.h"
 #include "Resources/TextureDescription.h"
 
-namespace terrain {
+namespace org::terrain {
 
 namespace {
 
@@ -142,7 +142,7 @@ struct Shared {
     std::vector<org::modules::PipelineShaderDefine> defines;
 
     std::shared_ptr<const Frame> ReadFrame(const org::IHostExecutionData* hostData) const {
-        return terrain::ReadFrame(hostData);
+        return org::terrain::ReadFrame(hostData);
     }
     org::modules::ModulePipeline Declare(const wchar_t* file, const wchar_t* entry, std::string name) const {
         return pipelines->DeclarePipeline(org::modules::ComputePipeline(std::wstring(L"TerrainShaders/") + file, entry, std::move(name), defines));
@@ -669,4 +669,4 @@ std::unique_ptr<org::IRenderGraphExtension> MakeExtension(Options options) {
     return std::make_unique<Extension>(std::move(options));
 }
 
-} // namespace terrain
+} // namespace org::terrain

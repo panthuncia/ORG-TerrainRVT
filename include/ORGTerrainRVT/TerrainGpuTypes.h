@@ -6,11 +6,11 @@
 // structs below match); TerrainFrameConstants is a constant buffer, laid out in 16-byte rows.
 //
 // The material rows (TerrainSetInfo ... TerrainLayerRefInfo, and the weight blocks: uint words, four 8-bit weights each) are
-// what a host publishes under terrain::res::Sets ... WeightBlocks (Terrain/Terrain.h). The RVT rows are the module's own.
+// what a host publishes under org::terrain::res::Sets ... WeightBlocks (ORGTerrainRVT/Terrain.h). The RVT rows are the module's own.
 
 #ifdef __cplusplus
 #include <cstdint>
-namespace terrain::gpu {
+namespace org::terrain::gpu {
 using uint = uint32_t;
 struct uint2 { uint32_t x, y; };
 struct uint3 { uint32_t x, y, z; };
@@ -135,7 +135,7 @@ struct TerrainSetInfo
     float pad2;
 };
 
-// ---- The frame (terrain::res::Frame): what the material and the RVT read of the host each frame (terrain::Frame).
+// ---- The frame (org::terrain::res::Frame): what the material and the RVT read of the host each frame (org::terrain::Frame).
 
 struct TERRAIN_GPU_CBUFFER_ROW TerrainFrameConstants
 {
@@ -144,7 +144,7 @@ struct TERRAIN_GPU_CBUFFER_ROW TerrainFrameConstants
     uint rvtEnabled;            // the RVT passes run and samplers read pages (0: direct evaluation only)
     uint rvtForceDirect;        // samplers skip the pages (debugging)
     uint rvtDebugView;          // 4: resolve records page debug state
-    uint rvtTelemetry;          // with TERRAIN_RVT_TELEMETRY: the samplers count into terrain::res::RvtStats
+    uint rvtTelemetry;          // with TERRAIN_RVT_TELEMETRY: the samplers count into org::terrain::res::RvtStats
     uint stochasticSampling;
     uint stochasticDiffuse;
     uint stochasticNormal;
@@ -368,7 +368,7 @@ static_assert(sizeof(TerrainRvtInfo) == 76);
 static_assert(sizeof(TerrainRvtClipInfo) == 56);
 static_assert(sizeof(TerrainRvtPhysicalPageAtlasInfo) == 32);
 static_assert(sizeof(TerrainRvtHeightResidentCacheEntry) == 48);
-} // namespace terrain::gpu
+} // namespace org::terrain::gpu
 #endif
 
 #undef TERRAIN_GPU_CBUFFER_ROW

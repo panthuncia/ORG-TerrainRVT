@@ -7,13 +7,13 @@ page tables, residency driven by sampler feedback, page baking, BC7/BC5 compress
 The module owns the material's evaluation and the RVT. The host owns what the terrain is, which textures exist and how they
 stream, and how a surface is lit. A sample returns material parameters, never lit colour.
 
-- `ORGTerrain::Terrain` (`include/Terrain/Terrain.h`):
+- `ORGTerrain::Terrain` (`include/ORGTerrainRVT/Terrain.h`):
   - `terrain::MakeExtension(Options)` builds a graph extension. It uploads the frame and, with the RVT, runs the RVT's passes.
   - `terrain::Persistent` and `terrain::EnsurePersistent` hold what outlives a graph: the frame buffer and the RVT's pages.
   - `terrain::RegisterResources` registers them in every graph whose passes sample the terrain.
   - `terrain::DeclareSampling` declares, on a host pass that samples, what the sample reads and writes.
   - `terrain::res::*` are the resource names the module's shaders read by.
-- `include/Terrain/TerrainGpuTypes.h` holds the row and constant layouts. C++ and HLSL share it.
+- `include/ORGTerrainRVT/TerrainGpuTypes.h` holds the row and constant layouts. C++ and HLSL share it.
 
 ## What the host gives
 
