@@ -130,9 +130,9 @@ struct TerrainSetInfo
     uint weightBlockBase;
     uint weightBlockCount;
     float regionSizeWorld;
+    float parallaxUvScale; // turns a layer height into world units for RVT parallax: the largest uvScale of the set's layers
     float pad0;
     float pad1;
-    float pad2;
 };
 
 // ---- The frame (org::terrain::res::Frame): what the material and the RVT read of the host each frame (org::terrain::Frame).

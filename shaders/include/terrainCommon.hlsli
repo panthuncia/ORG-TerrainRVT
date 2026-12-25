@@ -12,7 +12,6 @@ static const float TERRAIN_QUADRANT_SIZE = 2048.0f;
 static const float TERRAIN_DEFAULT_STOCHASTIC_SCALE = 3.4641016f;
 static const float TERRAIN_PARALLAX_MIN_LAYER_WEIGHT = 0.02f;
 static const float TERRAIN_PARALLAX_MIN_FADE = 0.01f;
-static const float TERRAIN_DEFAULT_LAYER_UV_SCALE = 24.0f / 4096.0f;
 
 // What a terrain evaluation produces: material parameters (never lit colour; the host shades them) and debug state.
 struct TerrainSurface
@@ -1278,16 +1277,16 @@ float3 TerrainRvtParallaxPosition(
         return positionWS;
     }
 
+    const TerrainRvtSampleContext heightSampleContext = TerrainRvtLoadSampleContext(terrainSetIndex);
     const float heightToWorldScale =
         terrainFrame.parallaxHeightScale *
         terrainParallaxFade *
-        rcp(TERRAIN_DEFAULT_LAYER_UV_SCALE);
+        rcp(max(heightSampleContext.terrain.parallaxUvScale, 1.0e-6f));
     if (heightToWorldScale <= 1.0e-5f)
     {
         return positionWS;
     }
 
-    const TerrainRvtSampleContext heightSampleContext = TerrainRvtLoadSampleContext(terrainSetIndex);
     const bool terrainRvtTelemetryEnabled = TERRAIN_RVT_TELEMETRY_ENABLED(terrainFrame);
     const float2 heightTerrainXYDdx = TerrainRvtXYDerivativeFromWorldDerivative(dpdxWS);
     const float2 heightTerrainXYDdy = TerrainRvtXYDerivativeFromWorldDerivative(dpdyWS);
