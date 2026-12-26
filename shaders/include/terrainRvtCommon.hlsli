@@ -107,18 +107,11 @@ uint TerrainRvtSelectClipForFootprintWorld(TerrainRvtInfo info, TerrainSetInfo t
 {
     const uint clipCount = min(max(terrainClipCount, 1u), max(info.maxClipLevels, 1u));
     const float targetTexelWorldSize = max(footprintWorld, 1.0e-4f);
-    uint selectedClip = 0u;
-
-    if (clipCount > 1u)
-    {
-        const float basePageWorldSize = TerrainRvtBasePageWorldSize(info);
-        const float baseTexelWorldSize = basePageWorldSize / max((float)info.pageSize, 1.0f);
-        const float clipFloat = log2(max(targetTexelWorldSize / max(baseTexelWorldSize, 1.0e-8f), 1.0e-8f));
-        selectedClip = (uint)clamp(floor(clipFloat), 0.0f, (float)(clipCount - 1u));
-    }
-
-    const float biasedClip = (float)selectedClip + info.mipOffset;
-    return min((uint)max(0.0f, floor(biasedClip)), clipCount - 1u);
+    const float basePageWorldSize = TerrainRvtBasePageWorldSize(info);
+    const float baseTexelWorldSize = basePageWorldSize / max((float)info.pageSize, 1.0f);
+    const float clipFloat = log2(max(targetTexelWorldSize / max(baseTexelWorldSize, 1.0e-8f), 1.0e-8f));
+    // One rounding, after the offset, so a fraction of a level moves that fraction of the footprints.
+    return (uint)clamp(floor(clipFloat + info.mipOffset), 0.0f, (float)(clipCount - 1u));
 }
 
 uint TerrainRvtWrapPageCoord(uint coord, uint origin, uint resolution)
@@ -387,13 +380,6 @@ bool TerrainRvtTryComputePageInClipInfoLocal(
     out float2 pageUv,
     out uint pageTableIndex);
 
-void TerrainRvtComputePageInClipInfoLocalUnchecked(
-    TerrainRvtClipInfo clipInfo,
-    float2 local,
-    out uint2 pageCoord,
-    out float2 pageUv,
-    out uint pageTableIndex);
-
 bool TerrainRvtTryComputePageAtClipLocal(
     uint terrainSetIndex,
     TerrainRvtInfo info,
@@ -449,19 +435,6 @@ bool TerrainRvtTryComputePageInClipInfoLocal(
     pageUv = pageFloat - (float2)pageCoord;
     pageTableIndex = TerrainRvtPageTableSlot(clipInfo, pageCoord);
     return pageTableIndex < info.maxVirtualPageTableEntries;
-}
-
-void TerrainRvtComputePageInClipInfoLocalUnchecked(
-    TerrainRvtClipInfo clipInfo,
-    float2 local,
-    out uint2 pageCoord,
-    out float2 pageUv,
-    out uint pageTableIndex)
-{
-    const float2 pageFloat = local * clipInfo.invPageWorldSize;
-    pageCoord = (uint2)pageFloat;
-    pageUv = pageFloat - (float2)pageCoord;
-    pageTableIndex = TerrainRvtPageTableSlot(clipInfo, pageCoord);
 }
 
 bool TerrainRvtTryComputePageLocal(
@@ -1169,6 +1142,44 @@ bool TerrainRvtTrySampleHeightCursor(
     return true;
 }
 
+// The page of a point in the given clip, or in the first coarser clip whose window holds it. The page tables wrap, so a point outside
+// a clip's window or the terrain has no page there.
+bool TerrainRvtTryComputePageFromClipLocal(
+    TerrainRvtSampleContext ctx,
+    TerrainRvtClipInfo clipInfo,
+    float2 local,
+    out uint mip,
+    out uint2 pageCoord,
+    out float2 pageUv,
+    out uint pageTableIndex)
+{
+    mip = min(clipInfo.clipLevel, ctx.terrainClipCount - 1u);
+    pageCoord = 0u.xx;
+    pageUv = 0.0f.xx;
+    pageTableIndex = 0xffffffffu;
+    if (any(local < 0.0f.xx) || any(local >= ctx.terrainSize))
+    {
+        return false;
+    }
+    if (TerrainRvtTryComputePageInClipInfoLocal(ctx.info, clipInfo, local, pageCoord, pageUv, pageTableIndex))
+    {
+        return true;
+    }
+
+    StructuredBuffer<TerrainRvtClipInfo> clipInfos = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtClipInfos)];
+    [loop]
+    for (uint sampleMip = mip + 1u; sampleMip < ctx.terrainClipCount; ++sampleMip)
+    {
+        const TerrainRvtClipInfo coarserClipInfo = clipInfos[TerrainRvtClipInfoIndex(ctx.info, ctx.terrainSetIndex, sampleMip)];
+        if (TerrainRvtTryComputePageInClipInfoLocal(ctx.info, coarserClipInfo, local, pageCoord, pageUv, pageTableIndex))
+        {
+            mip = sampleMip;
+            return true;
+        }
+    }
+    return false;
+}
+
 void TerrainRvtTrySampleHeightContextAtClipInfo3(
     TerrainRvtSampleContext ctx,
     TerrainRvtClipInfo clipInfo,
@@ -1208,27 +1219,33 @@ void TerrainRvtTrySampleHeightContextAtClipInfo3(
     uint requestedPageTableIndex0;
     uint requestedPageTableIndex1;
     uint requestedPageTableIndex2;
-    TerrainRvtComputePageInClipInfoLocalUnchecked(
+    uint mip0;
+    uint mip1;
+    uint mip2;
+    const bool computed0 = TerrainRvtTryComputePageFromClipLocal(
+        ctx,
         clipInfo,
         local0,
+        mip0,
         requestedPageCoord0,
         requestedPageUv0,
         requestedPageTableIndex0);
-    TerrainRvtComputePageInClipInfoLocalUnchecked(
+    const bool computed1 = TerrainRvtTryComputePageFromClipLocal(
+        ctx,
         clipInfo,
         local1,
+        mip1,
         requestedPageCoord1,
         requestedPageUv1,
         requestedPageTableIndex1);
-    TerrainRvtComputePageInClipInfoLocalUnchecked(
+    const bool computed2 = TerrainRvtTryComputePageFromClipLocal(
+        ctx,
         clipInfo,
         local2,
+        mip2,
         requestedPageCoord2,
         requestedPageUv2,
         requestedPageTableIndex2);
-    const bool computed0 = requestedPageTableIndex0 < ctx.info.maxVirtualPageTableEntries;
-    const bool computed1 = requestedPageTableIndex1 < ctx.info.maxVirtualPageTableEntries;
-    const bool computed2 = requestedPageTableIndex2 < ctx.info.maxVirtualPageTableEntries;
 
     if (!computed0)
     {
@@ -1243,8 +1260,9 @@ void TerrainRvtTrySampleHeightContextAtClipInfo3(
         TerrainRvtRecordHeightComputePageFailure(telemetryEnabled);
     }
 
-    const uint mip = min(clipInfo.clipLevel, ctx.terrainClipCount - 1u);
     const bool sharedRequestedPage = computed0 && computed1 && computed2 &&
+        mip0 == mip1 &&
+        mip0 == mip2 &&
         requestedPageTableIndex0 == requestedPageTableIndex1 &&
         requestedPageTableIndex0 == requestedPageTableIndex2 &&
         all(requestedPageCoord0 == requestedPageCoord1) &&
@@ -1257,7 +1275,7 @@ void TerrainRvtTrySampleHeightContextAtClipInfo3(
         const TerrainRvtHeightResidentCacheEntry cachedResident = heightResidentCache[requestedPageTableIndex0];
         if (cachedResident.status == TERRAIN_RVT_HEIGHT_RESIDENT_CACHE_DIRECT)
         {
-            TerrainRvtRecordSharedHeightPageTelemetry(mip, requestedPageTableIndex0, telemetryEnabled);
+            TerrainRvtRecordSharedHeightPageTelemetry(mip0, requestedPageTableIndex0, telemetryEnabled);
             TerrainRvtMarkVisited(cachedResident.residentPageTableIndex);
             TerrainRvtSampleHeightResident3(
                 ctx.info,
@@ -1282,22 +1300,22 @@ void TerrainRvtTrySampleHeightContextAtClipInfo3(
         if (cachedResident.status == TERRAIN_RVT_HEIGHT_RESIDENT_CACHE_COARSER)
         {
             const float2 residentPageUv0 = TerrainRvtCoarserPageUv(
-                mip,
+                mip0,
                 cachedResident.residentClipLevel,
                 requestedPageCoord0,
                 requestedPageUv0);
             const float2 residentPageUv1 = TerrainRvtCoarserPageUv(
-                mip,
+                mip0,
                 cachedResident.residentClipLevel,
                 requestedPageCoord1,
                 requestedPageUv1);
             const float2 residentPageUv2 = TerrainRvtCoarserPageUv(
-                mip,
+                mip0,
                 cachedResident.residentClipLevel,
                 requestedPageCoord2,
                 requestedPageUv2);
 
-            TerrainRvtRecordSharedHeightPageTelemetry(mip, requestedPageTableIndex0, telemetryEnabled);
+            TerrainRvtRecordSharedHeightPageTelemetry(mip0, requestedPageTableIndex0, telemetryEnabled);
             TerrainRvtMarkVisited(cachedResident.residentPageTableIndex);
             TerrainRvtSampleHeightResident3(
                 ctx.info,
@@ -1325,7 +1343,7 @@ void TerrainRvtTrySampleHeightContextAtClipInfo3(
     {
         hit0 = TerrainRvtTrySampleHeightPage(
             ctx,
-            mip,
+            mip0,
             requestedPageCoord0,
             requestedPageUv0,
             requestedPageTableIndex0,
@@ -1336,7 +1354,7 @@ void TerrainRvtTrySampleHeightContextAtClipInfo3(
     {
         hit1 = TerrainRvtTrySampleHeightPage(
             ctx,
-            mip,
+            mip1,
             requestedPageCoord1,
             requestedPageUv1,
             requestedPageTableIndex1,
@@ -1347,7 +1365,7 @@ void TerrainRvtTrySampleHeightContextAtClipInfo3(
     {
         hit2 = TerrainRvtTrySampleHeightPage(
             ctx,
-            mip,
+            mip2,
             requestedPageCoord2,
             requestedPageUv2,
             requestedPageTableIndex2,
