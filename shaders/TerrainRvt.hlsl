@@ -2,6 +2,7 @@
 // height resident cache and the feedback clear. Generation evaluates the terrain material directly (TERRAIN_RVT_GENERATION).
 #define TERRAIN_RVT_GENERATION 1
 #include "TerrainShaders/include/terrain.hlsli"
+#include "ORGModuleServices/Modules/orgDispatch.hlsli"
 // A host bake (Options::rvtBake, README.md "Host bake"): the host's file defines
 //   bool TerrainHostBakeSurface(uint terrainSet, float3 positionWS, float3 dpdxWS, float3 dpdyWS, inout TerrainSurface s)
 // which fills albedo, normalWS, roughness, metallic, ambientOcclusion, rvtHeightScale and geometricHeightDebug (the height page)
@@ -16,8 +17,6 @@ struct DispatchIndirectArgs
     uint dispatchY;
     uint dispatchZ;
 };
-
-static const uint TERRAIN_RVT_MAX_DISPATCH_GROUPS_X = 65535u;
 
 uint TerrainRvtInfoPageSize() { return UintRootConstant0; }
 uint TerrainRvtInfoBorderTexels() { return UintRootConstant1; }
@@ -89,7 +88,7 @@ void TerrainRvtFrameResetCS(uint3 tid : SV_DispatchThreadID)
         previousInfo.contentRevision == terrainFrame.contentRevision;
     const TerrainRvtInfo info = TerrainRvtFrameInfo(terrainFrame.contentRevision);
 
-    const uint linearThreadIndex = tid.x + tid.y * TERRAIN_RVT_MAX_DISPATCH_GROUPS_X * 64u;
+    const uint linearThreadIndex = OrgDispatchLinearThread(tid.xy, 64u);
 
     if (linearThreadIndex == 0u)
     {
@@ -318,7 +317,7 @@ void TerrainRvtClearFeedbackRequestsCS(uint3 tid : SV_DispatchThreadID)
     RWStructuredBuffer<uint> requestMasks = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtRequestMasks)];
     RWStructuredBuffer<uint> counters = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtCounters)];
 
-    const uint linearThreadIndex = tid.x + tid.y * TERRAIN_RVT_MAX_DISPATCH_GROUPS_X * 64u;
+    const uint linearThreadIndex = OrgDispatchLinearThread(tid.xy, 64u);
     if (linearThreadIndex == 0u)
     {
         counters[TERRAIN_RVT_COUNTER_REQUEST_COUNT] = 0u;
@@ -336,7 +335,7 @@ void TerrainRvtClearGenerationCounterCS(uint3 tid : SV_DispatchThreadID)
 {
     RWStructuredBuffer<uint> counters = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtCounters)];
 
-    const uint linearThreadIndex = tid.x + tid.y * TERRAIN_RVT_MAX_DISPATCH_GROUPS_X * 64u;
+    const uint linearThreadIndex = OrgDispatchLinearThread(tid.xy, 64u);
     if (linearThreadIndex == 0u)
     {
         counters[TERRAIN_RVT_COUNTER_GENERATION_COUNT] = 0u;
@@ -361,7 +360,7 @@ void TerrainRvtResolveRequestsCS(uint3 tid : SV_DispatchThreadID)
     const bool telemetryEnabled = TERRAIN_RVT_TELEMETRY_ENABLED(terrainFrame);
 
     const uint requestCount = min(counters[TERRAIN_RVT_COUNTER_REQUEST_COUNT], info.maxRequests);
-    const uint requestIndex = tid.x + tid.y * TERRAIN_RVT_MAX_DISPATCH_GROUPS_X * 64u;
+    const uint requestIndex = OrgDispatchLinearThread(tid.xy, 64u);
     if (requestIndex < requestCount)
     {
         if (requestIndex >= info.maxGeneratedPagesPerFrame)
@@ -605,7 +604,7 @@ void TerrainRvtRefreshStalePagesCS(uint3 tid : SV_DispatchThreadID)
 {
     StructuredBuffer<TerrainRvtInfo> infoBuffer = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtInfo)];
     const TerrainRvtInfo info = infoBuffer[0];
-    const uint physicalPageIndex = tid.x + tid.y * TERRAIN_RVT_MAX_DISPATCH_GROUPS_X * 64u;
+    const uint physicalPageIndex = OrgDispatchLinearThread(tid.xy, 64u);
     if (physicalPageIndex >= info.maxPhysicalPages)
     {
         return;
@@ -702,7 +701,7 @@ void TerrainRvtFinalizeGeneratedPagesCS(uint3 tid : SV_DispatchThreadID)
     const uint generationCount = min(
         min(counters[TERRAIN_RVT_COUNTER_GENERATION_COUNT], info.maxGenerationEntries),
         info.maxGeneratedPagesPerFrame);
-    const uint generationIndex = tid.x + tid.y * TERRAIN_RVT_MAX_DISPATCH_GROUPS_X * 64u;
+    const uint generationIndex = OrgDispatchLinearThread(tid.xy, 64u);
     if (generationIndex >= generationCount)
     {
         return;
@@ -757,7 +756,7 @@ void TerrainRvtBuildHeightResidentCacheCS(uint3 tid : SV_DispatchThreadID)
     RWStructuredBuffer<TerrainRvtHeightResidentCacheEntry> heightResidentCache =
         ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtHeightResidentCache)];
 
-    const uint pageTableIndex = tid.x + tid.y * TERRAIN_RVT_MAX_DISPATCH_GROUPS_X * 64u;
+    const uint pageTableIndex = OrgDispatchLinearThread(tid.xy, 64u);
     if (pageTableIndex >= info.maxVirtualPageTableEntries)
     {
         return;
@@ -868,23 +867,21 @@ void TerrainRvtBuildGenerateDispatchArgsCS(uint3 tid : SV_DispatchThreadID)
         info.maxGeneratedPagesPerFrame);
     const uint texelsPerPage = info.physicalTileTexelSide * info.physicalTileTexelSide;
     const uint totalThreadCount = generationCount * texelsPerPage;
-    const uint groupCount = (totalThreadCount + 63u) / 64u;
-    const uint dispatchX = min(max(groupCount, 1u), TERRAIN_RVT_MAX_DISPATCH_GROUPS_X);
+    const uint3 groups = OrgDispatchGroups((totalThreadCount + 63u) / 64u);
     DispatchIndirectArgs args;
-    args.dispatchX = dispatchX;
-    args.dispatchY = max(1u, (groupCount + dispatchX - 1u) / dispatchX);
-    args.dispatchZ = 1u;
+    args.dispatchX = groups.x;
+    args.dispatchY = groups.y;
+    args.dispatchZ = groups.z;
     argsOut[0] = args;
 #if defined(TERRAIN_RVT_COMPRESSED)
     // TerrainRvtEncodePagesCS: one thread per 4x4 block per compressed atlas (albedo, normal, material).
     RWStructuredBuffer<DispatchIndirectArgs> encodeArgsOut = ResourceDescriptorHeap[ResourceDescriptorIndex(Terrain::RvtEncodeDispatchArgs)];
     const uint blocksPerSide = info.physicalTileTexelSide / 4u;
-    const uint encodeGroupCount = (generationCount * blocksPerSide * blocksPerSide * 3u + 63u) / 64u;
-    const uint encodeDispatchX = min(max(encodeGroupCount, 1u), TERRAIN_RVT_MAX_DISPATCH_GROUPS_X);
+    const uint3 encodeGroups = OrgDispatchGroups((generationCount * blocksPerSide * blocksPerSide * 3u + 63u) / 64u);
     DispatchIndirectArgs encodeArgs;
-    encodeArgs.dispatchX = encodeDispatchX;
-    encodeArgs.dispatchY = max(1u, (encodeGroupCount + encodeDispatchX - 1u) / encodeDispatchX);
-    encodeArgs.dispatchZ = 1u;
+    encodeArgs.dispatchX = encodeGroups.x;
+    encodeArgs.dispatchY = encodeGroups.y;
+    encodeArgs.dispatchZ = encodeGroups.z;
     encodeArgsOut[0] = encodeArgs;
 #endif
 }
@@ -906,7 +903,7 @@ void TerrainRvtGeneratePagesCS(uint3 tid : SV_DispatchThreadID)
         info.maxGeneratedPagesPerFrame);
     const uint tileSide = max(info.physicalTileTexelSide, 1u);
     const uint texelsPerPage = tileSide * tileSide;
-    const uint linearIndex = tid.x + tid.y * TERRAIN_RVT_MAX_DISPATCH_GROUPS_X * 64u;
+    const uint linearIndex = OrgDispatchLinearThread(tid.xy, 64u);
     const uint generationIndex = linearIndex / texelsPerPage;
     if (generationIndex >= generationCount)
     {

@@ -7,8 +7,8 @@
 #include "TerrainShaders/include/terrainRvtCommon.hlsli"
 #include "TerrainShaders/include/terrainBc7Mode6.hlsli"
 #include "TerrainShaders/include/terrainBc5Encode.hlsli"
+#include "ORGModuleServices/Modules/orgDispatch.hlsli"
 
-static const uint TERRAIN_RVT_ENCODE_MAX_DISPATCH_GROUPS_X = 65535u;
 static const uint TERRAIN_RVT_ENCODE_ALBEDO = 0u;
 static const uint TERRAIN_RVT_ENCODE_NORMAL = 1u;
 static const uint TERRAIN_RVT_ENCODE_MATERIAL = 2u;
@@ -29,7 +29,7 @@ void TerrainRvtEncodePagesCS(uint3 tid : SV_DispatchThreadID)
     const uint blocksPerSide = info.physicalTileTexelSide / 4u;
     const uint blocksPerPage = blocksPerSide * blocksPerSide;
     const uint blocksPerAtlas = generationCount * blocksPerPage;
-    const uint linearIndex = tid.x + tid.y * TERRAIN_RVT_ENCODE_MAX_DISPATCH_GROUPS_X * 64u;
+    const uint linearIndex = OrgDispatchLinearThread(tid.xy, 64u);
     if (blocksPerPage == 0u || linearIndex >= blocksPerAtlas * 3u)
     {
         return;

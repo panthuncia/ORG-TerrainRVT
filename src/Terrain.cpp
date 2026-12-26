@@ -334,7 +334,8 @@ public:
         const RvtConfig config = m_shared->Config(execution.hostData);
         m_taken = {};
         FillInfoRootConstants(config, m_taken.constants);
-        m_taken.dispatch = DispatchForItems(config.MaxPageTableEntries(), 64u);
+        // The kernel sets up the page table's entries and the physical pages, by the same thread index.
+        m_taken.dispatch = DispatchForItems(std::max(config.MaxPageTableEntries(), config.MaxPhysicalPages()), 64u);
     }
     void Revision(std::vector<uint64_t>& out) const {
         org::modules::AppendPipelineRevision(out, m_bindings.reset);
