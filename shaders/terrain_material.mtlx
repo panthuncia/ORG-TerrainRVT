@@ -131,8 +131,11 @@
     <input name="in1" type="color3" nodename="rvt_albedo" />
     <input name="in2" type="float" nodename="rvt_dielectric" />
   </multiply>
+  <convert name="rvt_dielectric_f0" type="color3">
+    <input name="in" type="float" nodename="rvt" output="dielectric_f0" />
+  </convert>
   <mix name="rvt_f0" type="color3">
-    <input name="bg" type="color3" value="0.04, 0.04, 0.04" />
+    <input name="bg" type="color3" nodename="rvt_dielectric_f0" />
     <input name="fg" type="color3" nodename="rvt_albedo" />
     <input name="mix" type="float" nodename="rvt" output="metallic" />
   </mix>

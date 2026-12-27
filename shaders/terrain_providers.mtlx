@@ -23,12 +23,12 @@
     (above 0: the layer reads nothing and weighs 0, so a blend whose RVT hit already gives the surface pays only the call):
 
       ND_terrain_layer            TerrainLayerNode            one layer at the sample (terrain.hlsli TerrainSampleLayer): its paint
-                                                              weight, base colour, world normal, roughness, metallic, height and
-                                                              height scale
+                                                              weight, base colour, world normal, roughness, metallic, height,
+                                                              height scale and the F0 of its dielectric part
       ND_terrain_layer_occlusion  TerrainLayerOcclusionNode   one layer's paint weight and occlusion (TerrainSampleLayerOcclusion)
       ND_terrain_rvt              TerrainRvtNode              the RVT's surface where resident (TerrainTrySampleRvtSurface): valid
-                                                              (1 on a hit) and its albedo, normal, roughness, metallic, occlusion;
-                                                              on a miss the empty surface's values
+                                                              (1 on a hit) and its albedo, normal, roughness, metallic, occlusion
+                                                              and dielectric F0; on a miss the empty surface's values
       ND_terrain_glint            TerrainGlintNode            the dominant glint layer's glint (TerrainSampleDominantGlint): density
                                                               (0 where no glint layer weighs), micro roughness, filter width and
                                                               the layer's UV scale
@@ -97,10 +97,11 @@
     <output name="metallic" type="float" />
     <output name="height" type="float" />
     <output name="height_scale" type="float" />
+    <output name="dielectric_f0" type="float" />
   </nodedef>
   <implementation name="IM_terrain_layer_orgmhlsl" nodedef="ND_terrain_layer" target="orgmhlsl" file="terrain_material_nodes.hlsli"
                   function="TerrainLayerNode" orgmderivative="passthrough:position" orgmrequires="position, normal, gradients"
-                  orgmresources="terrain.sampling" orgmversion="1" />
+                  orgmresources="terrain.sampling" orgmversion="2" />
 
   <nodedef name="ND_terrain_layer_occlusion" node="terrain_layer_occlusion" nodegroup="procedural"
            doc="One terrain layer's paint weight and ambient occlusion at a world position.">
@@ -129,10 +130,11 @@
     <output name="roughness" type="float" />
     <output name="metallic" type="float" />
     <output name="occlusion" type="float" />
+    <output name="dielectric_f0" type="float" />
   </nodedef>
   <implementation name="IM_terrain_rvt_orgmhlsl" nodedef="ND_terrain_rvt" target="orgmhlsl" file="terrain_material_nodes.hlsli"
                   function="TerrainRvtNode" orgmderivative="passthrough:position" orgmrequires="position, normal, gradients"
-                  orgmresources="terrain.sampling" orgmversion="1" />
+                  orgmresources="terrain.sampling" orgmversion="2" />
 
   <nodedef name="ND_terrain_glint" node="terrain_glint" nodegroup="procedural"
            doc="The dominant glint layer's glint at a world position: density (0: none), micro roughness, filter width, UV scale.">

@@ -6,6 +6,7 @@
 // declare them, and reads none while terrainFrame.rvtEnabled is 0.
 
 #include "TerrainShaders/include/terrainTextures.hlsli"
+#include "TerrainShaders/include/TerrainDielectric.h"
 
 static const uint TERRAIN_RVT_PHYSICAL_PAGE_OWNER_LOCKED = 0xfffffffeu;
 static const uint TERRAIN_RVT_PHYSICAL_PAGE_OWNER_FREE = 0xffffffffu;
@@ -1506,6 +1507,7 @@ struct TerrainRvtMaterialSample
     float3 normalWS;
     float roughness;
     float metallic;
+    float dielectricF0;
     float ambientOcclusion;
     uint requestedMip;
     uint residentMip;
@@ -1706,7 +1708,9 @@ bool TerrainRvtTrySampleMaterial(
     Texture2DArray<float4> normalAtlas = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtNormalAtlas)];
     Texture2DArray<float4> materialAtlas = ResourceDescriptorHeap[OptionalResourceDescriptorIndex(Terrain::RvtMaterialAtlas)];
 
-    sampleOut.albedo = albedoAtlas.SampleLevel(g_linearClamp, atlasUv, 0.0f).rgb;
+    const float4 albedoParams = albedoAtlas.SampleLevel(g_linearClamp, atlasUv, 0.0f);
+    sampleOut.albedo = albedoParams.rgb;
+    sampleOut.dielectricF0 = TerrainRvtDecodeDielectricF0(albedoParams.a);
 #if TERRAIN_RVT_ENABLE_HOT_SAMPLE_DEBUG
     sampleOut.albedoPoint = albedoAtlas.SampleLevel(g_pointClamp, atlasUv, 0.0f).rgb;
 #endif

@@ -70,11 +70,19 @@ document, so rerun that tool after editing the document (its check test fails un
 document's resource set `terrain.sampling`, `kSamplingResources`).
 
 The same document declares the per-layer nodes a graph builds the material from: `ND_terrain_layer` (one layer of a region's
-list at the position: its paint weight, base colour, tangent-space-blended normal, roughness, metallic, height and height scale),
+list at the position: its paint weight, base colour, tangent-space-blended normal, roughness, metallic, height, height scale
+and dielectric F0),
 `ND_terrain_layer_occlusion`, `ND_terrain_rvt` (the resident RVT page at the position, with `valid` 0 on a miss) and
 `ND_terrain_glint` (the dominant layer's glint fields). It also declares the record list `terrain.layers` (`kLayerList`): one
 record per layer of a region (`slot`, `layer`, `flags`, `uv_scale`), addressed world-planar over the regions' grid. The host
 publishes it under the exports `kLayerListRecordsExport` and `kLayerListStateExport` from the rows it already publishes.
+
+**Reflectance.** A layer's F0 is `lerp(level, albedo, metallic)`, where `level` is `TerrainLayerInfo::specularLevel` times the
+alpha of its RMAOS texture (Community Shaders' rule); a layer without that texture has 0.04. `level` is clamped to 0.2, the
+largest a page stores. A blend carries one `TerrainSurface::dielectricF0`: the layers' levels weighed by their paint weight
+times `1 - metallic`, so the blend's dielectric term is exactly the layers'. A host turns the surface into its closure with
+`F0 = lerp(dielectricF0, albedo, metallic)`. The formulas are in `ORGTerrainRVT/TerrainDielectric.h`, shared by the shaders and
+C++.
 
 ## Terrain as a graph
 
@@ -141,6 +149,10 @@ and baked, within the budget, and from then on samplers read it. Pages are evict
 most short of. With `refreshStalePages`, the page asks that texture for the mip it wanted, and is baked again once the mip
 arrives. So texture streaming never needs an invalidation.
 
+**Dielectric F0.** The albedo page's alpha holds `dielectricF0 / 0.2`, a step of 0.0008. The default 0.04 is byte 51: it comes
+back as exactly 0.04, and the colours of default terrain compress as with a constant alpha. Where layers of different levels
+meet inside a 4 x 4 block, the colours share the block's one axis with the level and fit a little worse.
+
 **Content changes.** The module folds the host's `Frame::contentRevision` with the settings the bake reads: source texels per
 world unit and stochastic tiling. A change frees every page on the GPU, with no graph build. A change of shape is different:
 page size, atlas, clip table, set and level counts, or compression. It needs a graph build. `EnsurePersistent` makes the
@@ -189,7 +201,7 @@ of the texture interface. The staged layout:
   clear) and `TerrainRvtEncode.hlsl`, and the documents: `terrain_providers.mtlx` (the nodes' and the record list's
   declarations), `terrain_land.mtlx` (the fold's bodies) and `terrain_material.mtlx` (the material in both forms).
 - `<dir>/include/` holds `terrain.hlsli` (what a host includes) and the material, parallax, RVT, encoder and texture-interface
-  includes. It also holds `TerrainGpuTypes.h`.
+  includes. It also holds `TerrainGpuTypes.h` and `TerrainDielectric.h`.
 
 Pipeline state names are `TerrainRvt.<Kernel>.PSO`. `terrain::ShaderDefines` gives the defines the kernels compile with
 (`TERRAIN_RVT_COMPRESSED`, `TERRAIN_RVT_TELEMETRY`). A host forwards them into its own kernels that sample the terrain.

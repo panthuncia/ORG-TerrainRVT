@@ -62,7 +62,7 @@ struct TerrainLayerInfo
     uint stochasticLayerIndex;
     float heightScale;
     float roughnessScale;
-    float specularLevel;
+    float specularLevel;        // times the RMAOS texture's alpha: the layer's dielectric F0 (TerrainDielectric.h)
     // The layer's glint (with TERRAIN_LAYER_FLAG_GLINT): candidate facets per unit UV area, one facet's lobe width (alpha*)
     // and the pixel filter's width in pixels. The lattice lies in the layer's UV (terrain XY times uvScale).
     float glintDensity;

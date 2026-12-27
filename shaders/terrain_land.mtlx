@@ -8,7 +8,7 @@
     blends from the same pieces.
 
       ND_terrain_land_layer      a parameter fold's body: one layer as one slab (its base colour times the vertex colour, as
-                                 metallic-roughness with the dielectric's F0 at 0.04; its normal, roughness; the glint argument's
+                                 metallic-roughness with the layer's dielectric F0; its normal, roughness; the glint argument's
                                  glint at glint_texcoord), weighted by its paint weight times exp(sharpness * height): sharpness 0
                                  blends by paint weight alone, as the module's own evaluation does; above 0 the higher layer
                                  wins where weights are close (Materials_Layered_Study.md C4). The weight is scaled by 1e4, so
@@ -80,8 +80,11 @@
       <input name="in1" type="color3" nodename="albedo" />
       <input name="in2" type="float" nodename="dielectric" />
     </multiply>
+    <convert name="dielectric_f0" type="color3">
+      <input name="in" type="float" nodename="layer" output="dielectric_f0" />
+    </convert>
     <mix name="f0" type="color3">
-      <input name="bg" type="color3" value="0.04, 0.04, 0.04" />
+      <input name="bg" type="color3" nodename="dielectric_f0" />
       <input name="fg" type="color3" nodename="albedo" />
       <input name="mix" type="float" nodename="layer" output="metallic" />
     </mix>

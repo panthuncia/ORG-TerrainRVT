@@ -1,8 +1,9 @@
 // Terrain RVT block compression (terrain::RvtConfig::compression). TerrainRvtGeneratePagesCS writes each generated page's
 // tile, uncompressed, to its generation's slice of the scratch textures; this pass encodes the tile's 4x4 blocks and
 // stores them straight into the atlases' pages, through a UAV of one R32G32B32A32_UINT texel per block (relaxed format
-// casting). Albedo and material are BC7 (mode 6), the normal's xy BC5; the height atlas stays R16F and is written by
-// generation. One thread per block per atlas, atlas-major so a wave encodes one format.
+// casting). Albedo (its alpha the dielectric F0, TerrainDielectric.h) and material are BC7 (mode 6), the normal's xy BC5;
+// the height atlas stays R16F and is written by generation. One thread per block per atlas, atlas-major so a wave encodes
+// one format.
 #define TERRAIN_RVT_GENERATION 1
 #include "TerrainShaders/include/terrainRvtCommon.hlsli"
 #include "TerrainShaders/include/terrainBc7Mode6.hlsli"
@@ -83,8 +84,6 @@ void TerrainRvtEncodePagesCS(uint3 tid : SV_DispatchThreadID)
     {
         samples[texel] = TerrainRvtUnpackUnorm4x8Bytes(
             scratch[TerrainRvtScratchIndex(info, generationIndex, texelBase + uint2(texel & 3u, texel >> 2u))]);
-        // Albedo's alpha is unused: a constant one leaves the fit to the color.
-        if (albedo) samples[texel].a = 255.0f;
     }
     const BC7Mode6Block encoded = EncodeMode6Samples(samples);
     const uint atlasIndex = albedo

@@ -27,6 +27,7 @@ org_module_dependencies(ORGTerrain)
 
 add_library(ORGTerrain STATIC
     include/ORGTerrainRVT/Terrain.h
+    include/ORGTerrainRVT/TerrainDielectric.h
     include/ORGTerrainRVT/TerrainGpuTypes.h
     src/Terrain.cpp)
 add_library(ORGTerrain::Terrain ALIAS ORGTerrain)
@@ -40,8 +41,8 @@ endif()
 # The shaders. A host compiles them at run time from the folder terrain_stage_module_shaders stages them into, registered as
 # the "TerrainShaders/" include prefix:
 #   <dir>/           the kernels (pipelines name them TerrainShaders/TerrainRvt.hlsl, TerrainShaders/TerrainRvtEncode.hlsl)
-#   <dir>/include/   terrain.hlsli (what a host's shaders include), the material and RVT includes, TerrainGpuTypes.h (shared
-#                    with the C++)
+#   <dir>/include/   terrain.hlsli (what a host's shaders include), the material and RVT includes, TerrainGpuTypes.h and
+#                    TerrainDielectric.h (shared with the C++)
 set(TERRAIN_SHADER_FILES
     "${CMAKE_CURRENT_LIST_DIR}/shaders/TerrainRvt.hlsl"
     "${CMAKE_CURRENT_LIST_DIR}/shaders/TerrainRvtEncode.hlsl"
@@ -60,6 +61,7 @@ set(TERRAIN_SHADER_INCLUDE_FILES
     "${CMAKE_CURRENT_LIST_DIR}/shaders/include/terrainParallax.hlsli"
     "${CMAKE_CURRENT_LIST_DIR}/shaders/include/terrainRvtCommon.hlsli"
     "${CMAKE_CURRENT_LIST_DIR}/shaders/include/terrainTextures.hlsli"
+    "${CMAKE_CURRENT_LIST_DIR}/include/ORGTerrainRVT/TerrainDielectric.h"
     "${CMAKE_CURRENT_LIST_DIR}/include/ORGTerrainRVT/TerrainGpuTypes.h")
 target_sources(ORGTerrain PRIVATE ${TERRAIN_SHADER_FILES} ${TERRAIN_SHADER_INCLUDE_FILES})
 set_source_files_properties(${TERRAIN_SHADER_FILES} ${TERRAIN_SHADER_INCLUDE_FILES} PROPERTIES HEADER_FILE_ONLY ON)
@@ -81,5 +83,10 @@ if(ORGTERRAIN_BUILD_TESTS)
     target_link_libraries(TerrainMemoryTests PRIVATE ORGTerrain::Terrain)
     org_module_device_executable(TerrainMemoryTests)
     add_test(NAME TerrainMemoryTests COMMAND TerrainMemoryTests)
+    # The dielectric F0's layer, blend and page forms (TerrainDielectric.h), the shaders' own code on the CPU.
+    add_executable(TerrainDielectricTests tests/TerrainDielectricTests.cpp)
+    set_target_properties(TerrainDielectricTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+    target_include_directories(TerrainDielectricTests PRIVATE include)
+    add_test(NAME TerrainDielectricTests COMMAND TerrainDielectricTests)
     org_module_boundary_audit(TerrainModuleBoundaryAudit INCLUDE_PREFIX ORGTerrainRVT/ SHADER_PREFIXES TerrainShaders/ ORGModuleServices/ TerrainHost/terrain_)
 endif()

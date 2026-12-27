@@ -20,6 +20,7 @@ struct TerrainSurface
     float3 normalWS;
     float3 emissive;
     float metallic;
+    float dielectricF0;           // F0 = lerp(dielectricF0, albedo, metallic); TERRAIN_DEFAULT_DIELECTRIC_F0 where nothing sets it
     float roughness;
     float opacity;
     float ambientOcclusion;
@@ -1659,6 +1660,7 @@ bool TerrainTrySampleRvtSurface(
         surface.albedo = rvtSample.albedo * vertexColor;
         surface.normalWS = rvtSample.normalWS;
         surface.metallic = rvtSample.metallic;
+        surface.dielectricF0 = rvtSample.dielectricF0;
         surface.roughness = rvtSample.roughness;
         surface.ambientOcclusion = rvtSample.ambientOcclusion;
         surface.opacity = 1.0f;
@@ -1764,6 +1766,7 @@ struct TerrainLayerSample
     float3 normalTS;
     float roughness;
     float metallic;
+    float dielectricF0;
     float ambientOcclusion;
     bool hasHeight;
     float height;
@@ -2028,6 +2031,7 @@ bool TerrainSampleLayer(TerrainLayerContext ctx, uint localLayer, inout TerrainH
 
     o.roughness = 0.9f;
     o.metallic = 0.0f;
+    o.dielectricF0 = TERRAIN_DEFAULT_DIELECTRIC_F0;
     o.ambientOcclusion = 1.0f;
     if ((layer.flags & TERRAIN_LAYER_FLAG_PBR) != 0u &&
         layer.rmaosTextureIndex != TERRAIN_INVALID_DESCRIPTOR &&
@@ -2038,6 +2042,7 @@ bool TerrainSampleLayer(TerrainLayerContext ctx, uint localLayer, inout TerrainH
         float4 rmaos = TerrainHostSampleGrad(rmaosTex, rmaosSampler, layer.rmaosStreamingTextureID, layerUv, layerDUdx, layerDUdy, feedback);
         o.roughness = clamp(rmaos.r * max(layer.roughnessScale, 0.0f), 0.04f, 1.0f);
         o.metallic = saturate(rmaos.g);
+        o.dielectricF0 = TerrainLayerDielectricF0(rmaos.a, layer.specularLevel);
         o.ambientOcclusion = saturate(rmaos.b);
     }
 
@@ -2147,6 +2152,7 @@ void TerrainEvaluateSurface(
         surface.albedo = rvtSample.albedo * vertexColor;
         surface.normalWS = rvtSample.normalWS;
         surface.metallic = rvtSample.metallic;
+        surface.dielectricF0 = rvtSample.dielectricF0;
         surface.roughness = rvtSample.roughness;
         surface.ambientOcclusion = rvtSample.ambientOcclusion;
         surface.opacity = 1.0f;
@@ -2304,6 +2310,7 @@ void TerrainEvaluateSurface(
     float2 blendedNormalDerivative = 0.0f.xx;
     float blendedRoughness = 0.0f;
     float blendedMetallic = 0.0f;
+    float blendedDielectricOffset = 0.0f; // TerrainBlendDielectricF0
     float blendedAmbientOcclusion = 0.0f;
     float bestGlintWeight = 0.0f;
     TerrainGlintSample glint;
@@ -2450,6 +2457,7 @@ void TerrainEvaluateSurface(
 
         float layerRoughness = 0.9f;
         float layerMetallic = 0.0f;
+        float layerDielectricF0 = TERRAIN_DEFAULT_DIELECTRIC_F0;
         float layerAmbientOcclusion = 1.0f;
         if ((layer.flags & TERRAIN_LAYER_FLAG_PBR) != 0u &&
             layer.rmaosTextureIndex != TERRAIN_INVALID_DESCRIPTOR &&
@@ -2460,10 +2468,12 @@ void TerrainEvaluateSurface(
             float4 rmaos = TerrainHostSampleGrad(rmaosTex, rmaosSampler, layer.rmaosStreamingTextureID, layerUv, layerDUdx, layerDUdy, surface.hostFeedback);
             layerRoughness = clamp(rmaos.r * max(layer.roughnessScale, 0.0f), 0.04f, 1.0f);
             layerMetallic = saturate(rmaos.g);
+            layerDielectricF0 = TerrainLayerDielectricF0(rmaos.a, layer.specularLevel);
             layerAmbientOcclusion = saturate(rmaos.b);
         }
         blendedRoughness += layerRoughness * weight;
         blendedMetallic += layerMetallic * weight;
+        blendedDielectricOffset += (layerDielectricF0 - TERRAIN_DEFAULT_DIELECTRIC_F0) * (1.0f - layerMetallic) * weight;
         blendedAmbientOcclusion += layerAmbientOcclusion * weight;
         if ((layer.flags & TERRAIN_LAYER_FLAG_GLINT) != 0u && weight > bestGlintWeight)
         {
@@ -2526,6 +2536,7 @@ void TerrainEvaluateSurface(
     surface.albedo = blendedBaseColor * vertexColor;
     surface.normalWS = normalize(mul(TerrainDerivativeToNormal(blendedNormalDerivative), terrainBasis));
     surface.metallic = saturate(blendedMetallic);
+    surface.dielectricF0 = TerrainBlendDielectricF0(blendedDielectricOffset * invWeightSum, surface.metallic);
     surface.roughness = clamp(blendedRoughness, 0.04f, 1.0f);
     surface.ambientOcclusion = saturate(blendedAmbientOcclusion);
     surface.opacity = 1.0f;

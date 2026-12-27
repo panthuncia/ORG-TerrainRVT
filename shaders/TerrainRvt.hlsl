@@ -5,7 +5,7 @@
 #include "ORGModuleServices/Modules/orgDispatch.hlsli"
 // A host bake (Options::rvtBake, README.md "Host bake"): the host's file defines
 //   bool TerrainHostBakeSurface(uint terrainSet, float3 positionWS, float3 dpdxWS, float3 dpdyWS, inout TerrainSurface s)
-// which fills albedo, normalWS, roughness, metallic, ambientOcclusion, rvtHeightScale and geometricHeightDebug (the height page)
+// which fills albedo, normalWS, roughness, metallic, dielectricF0, ambientOcclusion, rvtHeightScale and geometricHeightDebug (the height page)
 // and returns true, or returns false for the module's own evaluation.
 #if defined(TERRAIN_RVT_HOST_BAKE)
 #include "TerrainHost/terrain_rvt_bake.hlsli"
@@ -949,6 +949,7 @@ void TerrainRvtGeneratePagesCS(uint3 tid : SV_DispatchThreadID)
     const bool generateHeight = (generation.contentMask & TERRAIN_RVT_CONTENT_HEIGHT) != 0u;
     const bool generateMaterial = (generation.contentMask & TERRAIN_RVT_CONTENT_MATERIAL) != 0u;
     TerrainSurface inputs = (TerrainSurface)0;
+    inputs.dielectricF0 = TERRAIN_DEFAULT_DIELECTRIC_F0;
 #if defined(TERRAIN_RVT_HOST_BAKE)
     // A host bake (Options::rvtBake): the host's surface where it gives one, else the module's own evaluation.
     if (generateMaterial && !TerrainHostBakeSurface(terrainSetIndex, positionWS, dpdxWS, dpdyWS, inputs))
@@ -978,7 +979,7 @@ void TerrainRvtGeneratePagesCS(uint3 tid : SV_DispatchThreadID)
     if (generateMaterial)
     {
         const float3 normalTS = TerrainRvtWorldToTangentNormal(inputs.normalWS, float3(0.0f, 1.0f, 0.0f));
-        const float4 albedo = float4(saturate(inputs.albedo), 1.0f);
+        const float4 albedo = float4(saturate(inputs.albedo), saturate(TerrainRvtEncodeDielectricF0(inputs.dielectricF0)));
         const float3 normalPacked = saturate(normalTS * 0.5f + 0.5f);
         const float4 material = float4(
             saturate(inputs.roughness),
